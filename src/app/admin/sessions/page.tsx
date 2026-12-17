@@ -8,7 +8,7 @@ import { ownedProposalPhoto } from "@/lib/cfp/service"
 import { isProposalDecision, notificationCsv, topicLabels, topicTypes } from "@/lib/notifications"
 import { DirectoryFilter } from "@/components/admin/directory-filter"
 import { matchesProposal } from "@/lib/admin/directory-filters"
-import type { ProposalDecision, ProposalReviewStatus } from "@/lib/db/schema"
+import type { ProposalReviewStatus } from "@/lib/db/schema"
 
 import { useLocale } from "@/lib/i18n/provider"
 import { isMockMode } from "@/lib/utils"
@@ -117,7 +117,7 @@ function AdminSessionsPage({ initialProposal = "" }: { initialProposal?: string 
     return () => { cancelled = true }
   }, [mock])
 
-  async function updateStatus(id: string, status: ProposalDecision, feedbackText?: string) {
+  async function updateStatus(id: string, status: ProposalReviewStatus, feedbackText?: string) {
     const current = sessions.find(session => session.id === id)
     if (savingReview.current || !current || current.status === status) return
     if (status === "waitlisted" && current.publication_status === "published") return
@@ -365,6 +365,12 @@ function AdminSessionsPage({ initialProposal = "" }: { initialProposal?: string 
                             <Badge variant="outline">{kindLabel}</Badge>
                             {statusBadge(session.status, locale)}
                           </div>
+                          {session.status !== "pending" && <div className="flex flex-wrap items-center gap-2">
+                            <Button size="sm" variant="outline" disabled={reviewBusy} onClick={() => updateStatus(session.id, "pending")}>
+                              <Clock className="size-4" />{locale === "zh" ? "移至待审核" : "Move to pending review"}
+                            </Button>
+                            {session.publication_status === "published" && <p className="text-sm text-muted-foreground">{locale === "zh" ? "此操作也会下架议题的公开页面。" : "This also unpublishes the session’s public page."}</p>}
+                          </div>}
                           {(session.status === "approved" || session.status === "confirmed" || session.status === "rejected") && (
                             <div className="flex flex-wrap items-center gap-2">
                               <Button size="sm" variant="outline" disabled={reviewBusy} onClick={() => updateStatus(session.id, session.status !== "rejected" ? "rejected" : "approved")}>
