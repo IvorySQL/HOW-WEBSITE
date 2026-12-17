@@ -1,5 +1,6 @@
 "use client"
 
+import { CoSpeakersDetails } from "@/components/cfp/co-speakers-details"
 import { PendingProposalActions } from "@/components/cfp/pending-proposal-actions"
 import { useLocale } from "@/lib/i18n/provider"
 import { useRegistrationHref } from "@/lib/registration/link-provider"
@@ -397,6 +398,7 @@ export default function ProfilePage() {
                                 <span className="text-xs text-muted-foreground">{s.duration}min · {s.type}</span>
                               </div>
                               <h4 className="text-sm font-medium text-white">{s.title}</h4>
+                              <CoSpeakersDetails speakers={s.co_speakers} locale={locale} />
                               {user && <PendingProposalActions key={`${user.id}:${s.id}`} proposal={s} ownerId={user.id} locale={locale} onSaved={saved => {
                                 if (identity.current.userId === user.id) setSessions(current => current.map(row => row.id === saved.id ? saved : row))
                               }} />}

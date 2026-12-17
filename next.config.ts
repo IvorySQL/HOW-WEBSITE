@@ -8,6 +8,7 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  experimental: { serverActions: { bodySizeLimit: "2mb" } },
   output: process.env.DOCKER_BUILD === "1" ? "standalone" : undefined,
   turbopack: {
     root: process.cwd(),

@@ -7,6 +7,9 @@ import { useLocale } from "@/lib/i18n/provider"
 import { startTransition, useState, useEffect, useRef } from "react"
 import Link from "next/link"
 import Image from "next/image"
+import { CoSpeakersFields } from "@/components/cfp/co-speakers-fields"
+import type { CoSpeaker } from "@/lib/cfp/co-speakers"
+import { CoSpeakersDetails } from "@/components/cfp/co-speakers-details"
 import { PendingProposalActions } from "@/components/cfp/pending-proposal-actions"
 import { createClient } from "@/lib/supabase/client"
 import { AccountRequestError, prepareAccountRequest } from "@/lib/auth/prepare-account-request"
@@ -98,6 +101,8 @@ export default function CFPPage() {
   const [title, setTitle] = useState("")
   const [abstract, setAbstract] = useState("")
   const [language, setLanguage] = useState(locale)
+  const [coSpeakers, setCoSpeakers] = useState<CoSpeaker[]>([])
+  const [coPhotoBusy, setCoPhotoBusy] = useState(false)
   const [outline, setOutline] = useState("")
   const [speaker, setSpeaker] = useState(emptySpeaker)
   const [photoUrl, setPhotoUrl] = useState<string | null>(null)
@@ -178,7 +183,7 @@ export default function CFPPage() {
       setSubmitError(null)
       pending.current = false
       setSubmitting(false)
-      setTitle(""); setAbstract(""); setOutline(""); setSpeaker(emptySpeaker)
+      setTitle(""); setAbstract(""); setOutline(""); setCoSpeakers([]); setCoPhotoBusy(false); setSpeaker(emptySpeaker)
       setPhotoUrl(null); setGuestPhoto(undefined); setPhotoError(false); setUploading(false); setLanguage(locale)
       setDuration("30"); setSessionType("talk")
     })
@@ -238,13 +243,13 @@ export default function CFPPage() {
 
   function handleSubmit(e: React.SyntheticEvent, recover = false) {
     e.preventDefault()
-    if (pending.current || completed.current || uploading || (!recover && needsRecovery)) return
+    if (pending.current || completed.current || uploading || coPhotoBusy || (!recover && needsRecovery)) return
     setSubmitError(null)
     const savedAttempt = recover ? attempt.current : null
     const savedGuestAttempt = recover ? guestAttempt.current : null
     if (recover && !(user ? savedAttempt : savedGuestAttempt)) return
     if (policyState !== "open" && !recover) { setSubmitError("cfp_closed"); return }
-    const fields = { title, abstract, duration:Number(selectedDuration), type:selectedType,
+    const fields = { title, abstract, coSpeakers, duration:Number(selectedDuration), type:selectedType,
       proposalDetails:{ language,...speaker,outline,photo_url:photoUrl } }
     if (!user) {
       submitAsGuest({ ...fields, guestPhoto, proposalDetails: { ...fields.proposalDetails, photo_url: null } }, savedGuestAttempt)
@@ -289,6 +294,7 @@ export default function CFPPage() {
           setTitle("")
           setAbstract("")
           setOutline("")
+          setCoSpeakers([])
           setDuration("30")
           setSessionType("talk")
         }
@@ -320,7 +326,7 @@ export default function CFPPage() {
         setHasAttempt(false)
         confirmReceipt(result.id, values.title, null)
         if (fingerprint === currentFingerprint) {
-          setTitle(""); setAbstract(""); setOutline(""); setGuestPhoto(undefined); setPhotoError(false); setDuration("30"); setSessionType("talk")
+          setTitle(""); setAbstract(""); setOutline(""); setCoSpeakers([]); setCoPhotoBusy(false); setGuestPhoto(undefined); setPhotoError(false); setDuration("30"); setSessionType("talk")
         }
       } catch { if (identity.current.version === version) setSubmitError("operation_failed") }
       finally { if (identity.current.version === version) { pending.current = false; setSubmitting(false) } }
@@ -402,7 +408,7 @@ export default function CFPPage() {
             <CardHeader><CardTitle>{cfp.submitTitle[locale]}</CardTitle></CardHeader>
             <CardContent>
               <form onSubmit={event => handleSubmit(event)} className="space-y-5" aria-busy={submitting || uploading}>
-                <fieldset disabled={submitting || uploading} className="space-y-5 min-w-0">
+                <fieldset disabled={submitting || uploading || coPhotoBusy} className="space-y-5 min-w-0">
                   <div className="grid gap-4 sm:grid-cols-3">
                     <div className="space-y-2">
                       <Label htmlFor="cfp-language">{zh ? "投稿语言" : "Proposal language"}</Label>
@@ -482,12 +488,13 @@ export default function CFPPage() {
                       {photoError && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{zh ? "无法添加照片，请换一张符合要求的图片重试。" : "Could not attach this photo. Try another image that meets the requirements."}</p>}
                     </div>
                   </div>
+                  <CoSpeakersFields key={user?.id || "guest"} value={coSpeakers} onChange={setCoSpeakers} locale={locale} onBusyChange={setCoPhotoBusy} />
                   {!user && <PrivacyConfirmation id="cfp-guest-privacy" locale={locale} checked={guestConsent} disabled={submitting} onChange={setGuestConsent} />}
                 </fieldset>
                 {submitErrorMessage && <div role="alert" className="flex gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200"><AlertCircle className="h-4 w-4 shrink-0 mt-0.5" /><p>{submitErrorMessage}</p></div>}
                 {submitError && hasAttempt && <Button type="button" variant="outline" disabled={submitting} onClick={event => handleSubmit(event, true)}><RotateCw />{locale === "zh" ? "确认上次提交结果" : "Check last submission"}</Button>}
                 {(submitError === "cfp_options_changed" || submitError === "cfp_closed" || (submitError === "operation_failed" && !needsRecovery)) && <Button type="button" variant="outline" onClick={retryLoad} disabled={submitting}><RotateCw />{locale === "zh" ? "更新征稿信息" : "Refresh CFP information"}</Button>}
-                <Button type="submit" className="bg-emerald-600 hover:bg-emerald-500 w-full" disabled={submitting || uploading || needsRecovery || (!user && !guestConsent)}>
+                <Button type="submit" className="bg-emerald-600 hover:bg-emerald-500 w-full" disabled={submitting || uploading || coPhotoBusy || needsRecovery || (!user && !guestConsent)}>
                   {submitting ? cfp.submitting[locale] : cfp.submit[locale]}
                 </Button>
               </form>
@@ -522,6 +529,7 @@ export default function CFPPage() {
                           <p className="text-sm text-muted-foreground mb-2">{session.title_zh}</p>
                         )}
                         <p className="text-sm text-zinc-400 line-clamp-2">{session.abstract}</p>
+                        <CoSpeakersDetails speakers={session.co_speakers} locale={locale} />
                         {data?.user && <PendingProposalActions key={`${data.user.id}:${session.id}`} proposal={session} ownerId={data.user.id} locale={locale} onSaved={saved => {
                           if (draftOwner.current !== data.user?.id) return
                           setData(current => current ? { ...current, sessions: current.sessions.map(row => row.id === saved.id ? saved : row) } : current)

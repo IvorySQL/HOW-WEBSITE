@@ -1,5 +1,9 @@
 "use client"
 
+import Link from "next/link"
+import { Badge } from "@/components/ui/badge"
+import { cfp } from "@/lib/i18n/translations"
+import { loadAdminSpeakers, type AdminSpeaker } from "@/lib/admin/speakers"
 import { useLocale } from "@/lib/i18n/provider"
 
 import { useCallback, useEffect, useMemo, useState } from "react"
@@ -23,7 +27,6 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Textarea } from "@/components/ui/textarea"
-import type { Speaker } from "@/lib/db/schema"
 import { mockProducers } from "@/lib/mock-data"
 import { createClient } from "@/lib/supabase/client"
 import { isMockMode } from "@/lib/utils"
@@ -57,7 +60,7 @@ const emptyForm: SpeakerFormState = {
 }
 
 
-function getMockSpeakers(): Speaker[] {
+function getMockSpeakers(): AdminSpeaker[] {
   const now = new Date().toISOString()
   return Object.values(mockProducers).map((speaker, index) => ({
     id: `mock-speaker-${index + 1}`,
@@ -80,7 +83,7 @@ function getMockSpeakers(): Speaker[] {
   }))
 }
 
-function toForm(speaker: Speaker): SpeakerFormState {
+function toForm(speaker: AdminSpeaker): SpeakerFormState {
   return {
     name: speaker.name,
     name_zh: speaker.name_zh ?? "",
@@ -98,20 +101,19 @@ function toForm(speaker: Speaker): SpeakerFormState {
 
 async function fetchSpeakerRows() {
   const supabase = createClient()
-  const { data, error } = await supabase.from("speakers").select("*").order("sort_order")
-  if (error) throw error
-  return (data ?? []) as Speaker[]
+  return loadAdminSpeakers(supabase)
 }
 
 export default function AdminSpeakersPage() {
   const locale = useLocale()
   const mockMode = isMockMode()
-  const [speakers, setSpeakers] = useState<Speaker[]>(() => mockMode ? getMockSpeakers() : [])
+  const [speakers, setSpeakers] = useState<AdminSpeaker[]>(() => mockMode ? getMockSpeakers() : [])
+  const [loadError, setLoadError] = useState(false)
   const [loading, setLoading] = useState(!mockMode)
   const [saving, setSaving] = useState(false)
   const [uploads, setUploads] = useState(0)
   const [open, setOpen] = useState(false)
-  const [editing, setEditing] = useState<Speaker | null>(null)
+  const [editing, setEditing] = useState<AdminSpeaker | null>(null)
   const [form, setForm] = useState<SpeakerFormState>(emptyForm)
   const reportUpload = useCallback((active: boolean) => setUploads(count => Math.max(0, count + (active ? 1 : -1))), [])
   const busy = saving || uploads > 0
@@ -126,7 +128,9 @@ export default function AdminSpeakersPage() {
 
     try {
       setSpeakers(await fetchSpeakerRows())
+      setLoadError(false)
     } catch {
+      setLoadError(true)
       toast.error(locale === "zh" ? "讲者数据加载失败" : "Unable to load speakers")
     } finally {
       setLoading(false)
@@ -139,10 +143,10 @@ export default function AdminSpeakersPage() {
 
     fetchSpeakerRows()
       .then((rows) => {
-        if (!cancelled) setSpeakers(rows)
+        if (!cancelled) { setSpeakers(rows); setLoadError(false) }
       })
       .catch(() => {
-        if (!cancelled) toast.error(locale === "zh" ? "讲者数据加载失败" : "Unable to load speakers")
+        if (!cancelled) { setLoadError(true); toast.error(locale === "zh" ? "讲者数据加载失败" : "Unable to load speakers") }
       })
       .finally(() => {
         if (!cancelled) setLoading(false)
@@ -153,7 +157,7 @@ export default function AdminSpeakersPage() {
     }
   }, [locale, mockMode])
 
-  function openEditor(speaker?: Speaker) {
+  function openEditor(speaker?: AdminSpeaker) {
     setEditing(speaker ?? null)
     setForm(speaker ? toForm(speaker) : emptyForm)
     setOpen(true)
@@ -169,6 +173,7 @@ export default function AdminSpeakersPage() {
     setSaving(true)
     const now = new Date().toISOString()
     const payload = {
+      source: "manual" as const,
       name: form.name.trim(),
       name_zh: form.name_zh.trim() || null,
       company: form.company.trim() || null,
@@ -206,9 +211,9 @@ export default function AdminSpeakersPage() {
           : supabase.from("speakers").insert(payload).select("*").single()
         const { data, error } = await query
         if (error) throw error
-        const saved = data as Speaker
+        const saved = data as AdminSpeaker
         setSpeakers((current) => editing
-          ? current.map((speaker) => speaker.id === saved.id ? saved : speaker)
+          ? current.map((speaker) => speaker.id === saved.id ? { ...saved, sessions: speaker.sessions } : speaker)
           : [...current, saved])
       }
 
@@ -227,7 +232,7 @@ export default function AdminSpeakersPage() {
         <div>
           <h1 className="text-2xl font-bold">{locale === "zh" ? "讲者管理" : "Speakers"}</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            {locale === "zh" ? "编辑草稿不会影响官网，只有发布后才会更新公开资料。" : "Draft edits stay private until you publish them."}
+            {locale === "zh" ? "CFP 主讲者和共同讲者会自动加入，发布后才会显示在官网。也可手动添加讲者。" : "CFP speakers and co-speakers are added automatically. Publish them to show them on the website, or add speakers manually."}
           </p>
         </div>
         <Button onClick={() => openEditor()}><Plus />{locale === "zh" ? "添加讲者" : "Add speaker"}</Button>
@@ -235,14 +240,20 @@ export default function AdminSpeakersPage() {
 
       {loading ? (
         <div className="space-y-3">{[1, 2, 3].map((item) => <Skeleton key={item} className="h-28 w-full" />)}</div>
+      ) : loadError ? (
+        <div role="alert" className="space-y-3"><p>{locale === "zh" ? "讲者及关联议题加载失败。" : "Could not load speakers and their sessions."}</p><Button variant="outline" onClick={loadSpeakers}>{locale === "zh" ? "重试" : "Retry"}</Button></div>
       ) : sortedSpeakers.length === 0 ? (
         <div className="border-y py-16 text-center text-muted-foreground">
           <UserRound className="mx-auto mb-3 size-8" />
-          <p>{locale === "zh" ? "还没有讲者草稿" : "No speaker drafts yet"}</p>
+          <p>{locale === "zh" ? "还没有讲者" : "No speakers yet"}</p>
         </div>
       ) : (
         <div className="grid gap-3">
           {sortedSpeakers.map((speaker) => {
+            const links = speaker.sessions ?? []
+            const primary = links.some(link => link.role === "primary")
+            const coSpeaker = links.some(link => link.role === "co")
+            const guest = links.some(link => link.guest)
             const hasPendingChanges = speaker.publication_status === "published" &&
               speaker.published_at !== null && speaker.updated_at > speaker.published_at
             return (
@@ -256,16 +267,29 @@ export default function AdminSpeakersPage() {
                     <div className="flex flex-wrap items-center gap-2">
                       <h2 className="font-semibold">{locale === "zh" && speaker.name_zh ? speaker.name_zh : speaker.name}</h2>
                       <PublicationBadge
+                        unpublishedLabel={locale === "zh" ? "未发布" : "Not published"}
                         status={speaker.publication_status}
                         publishedAt={speaker.published_at}
                         updatedAt={speaker.updated_at}
                         locale={locale}
                       />
+                      {primary && <Badge className="bg-blue-100 text-blue-900 dark:bg-blue-950 dark:text-blue-200">{locale === "zh" ? "主讲者" : "Primary speaker"}</Badge>}
+                      {coSpeaker && <Badge className="bg-purple-100 text-purple-900 dark:bg-purple-950 dark:text-purple-200">{locale === "zh" ? "共同讲者" : "Co-speaker"}</Badge>}
+                      {guest && <Badge className="bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200">{locale === "zh" ? "访客讲者" : "Guest speaker"}</Badge>}
+                      {speaker.source !== "cfp" && <Badge variant="outline">{locale === "zh" ? "管理员维护" : "Manually managed"}</Badge>}
                     </div>
                     <p className="mt-1 text-sm text-muted-foreground">
                       {[locale === "zh" ? speaker.title_zh || speaker.title : speaker.title, locale === "zh" ? speaker.company_zh || speaker.company : speaker.company]
                         .filter(Boolean).join(" · ") || (locale === "zh" ? "职位和单位待补充" : "Role and company not set")}
                     </p>
+                    {links.length > 0 && <ul className="mt-3 space-y-2 text-sm">
+                      {links.map((link, index) => <li key={`${link.id}:${link.role}:${index}`} className="rounded border p-2">
+                        <Link className="font-medium underline underline-offset-4 break-words" href={`/admin/sessions?proposal=${encodeURIComponent(link.id)}`}>{link.title}</Link>
+                        <p className="text-xs text-muted-foreground">{link.role === "primary" ? (locale === "zh" ? "主讲者" : "Primary speaker") : (locale === "zh" ? "共同讲者" : "Co-speaker")} · {cfp[link.status][locale]}{link.guest ? (locale === "zh" ? " · 访客投稿" : " · Guest submission") : ""}</p>
+                        {link.email && <p className="text-xs text-muted-foreground break-all">{link.email}</p>}
+                      </li>)}
+                    </ul>}
+                    {!links.length && <p className="mt-2 text-xs text-muted-foreground">{locale === "zh" ? "暂无关联议题" : "No associated sessions"}</p>}
                     <p className="mt-1 text-xs text-muted-foreground">{locale === "zh" ? "排序" : "Order"}: {speaker.sort_order}</p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -312,8 +336,9 @@ export default function AdminSpeakersPage() {
             <div className="flex flex-wrap items-end gap-3">
               <div className="min-w-0 flex-1 basis-56">
                 <SiteMediaField label={locale === "zh" ? "讲者头像（可选）" : "Speaker photo (optional)"} path="speakers.avatar_url" kind="image" type="url"
-                  locale={locale} value={form.avatar_url} onChange={url => setField("avatar_url", url)} disabled={busy} />
+                  locale={locale} value={form.avatar_url.startsWith("data:image/jpeg;base64,") ? "" : form.avatar_url} onChange={url => setField("avatar_url", url)} disabled={busy} />
               </div>
+              {form.avatar_url.startsWith("data:image/jpeg;base64,") && <div className="text-sm"><p>{locale === "zh" ? "已附上投稿照片，可上传替换。" : "Submitted photo attached. Upload to replace it."}</p><Button type="button" variant="ghost" size="sm" onClick={() => setField("avatar_url", "")}>{locale === "zh" ? "移除照片" : "Remove photo"}</Button></div>}
               {form.avatar_url && <Avatar size="lg">
                 <AvatarImage src={form.avatar_url} alt={locale === "zh" ? "讲者头像预览" : "Speaker photo preview"} />
                 <AvatarFallback><UserRound className="size-4" aria-hidden="true" /></AvatarFallback>

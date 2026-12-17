@@ -1,6 +1,7 @@
 "use client"
 
 import Link from "next/link"
+import { useSearchParams } from "next/navigation"
 import { ownedProposalPhoto } from "@/lib/cfp/service"
 import { isProposalDecision, notificationCsv, topicLabels, topicTypes } from "@/lib/notifications"
 import type { ProposalDecision, ProposalReviewStatus } from "@/lib/db/schema"
@@ -8,7 +9,7 @@ import type { ProposalDecision, ProposalReviewStatus } from "@/lib/db/schema"
 import { useLocale } from "@/lib/i18n/provider"
 import { isMockMode } from "@/lib/utils"
 
-import { useCallback, useEffect, useRef, useState } from "react"
+import { Suspense, useCallback, useEffect, useRef, useState } from "react"
 import { createClient } from "@/lib/supabase/client"
 import { admin as adminT, cfp as cfpT } from "@/lib/i18n/translations"
 import { Button } from "@/components/ui/button"
@@ -27,6 +28,7 @@ import { unpublishSession } from "@/app/admin/actions/publication"
 import { PublicationActions } from "@/components/admin/publication-actions"
 import { PublicationBadge } from "@/components/admin/publication-badge"
 import { uploadSessionMedia } from "@/lib/admin/session-media"
+import { CoSpeakersDetails } from "@/components/cfp/co-speakers-details"
 import { loadAdminProposals, proposalsToCSV, type AdminProposal } from "@/lib/admin/proposals"
 
 type PublishedSpeakerOption = {
@@ -83,15 +85,15 @@ function downloadCsv(csv: string, filename: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-export default function AdminSessionsPage() {
+function AdminSessionsPage({ initialProposal = "" }: { initialProposal?: string }) {
   const mock = isMockMode()
   const locale = useLocale()
   const [sessions, setSessions] = useState<AdminProposal[]>(() => mock ? mockSessions.map((session) => ({ ...session, speaker_id: session.status === "approved" ? "mock-speaker-1" : null, publication_status: "draft", published_at: null })) : [])
   const [publishedSpeakers, setPublishedSpeakers] = useState<PublishedSpeakerOption[]>(() => mock ? mockPublishedSpeakers : [])
   const [loading, setLoading] = useState(!mock)
   const [loadError, setLoadError] = useState(false)
-  const [filter, setFilter] = useState<"all" | ProposalReviewStatus>("pending")
-  const [search, setSearch] = useState("")
+  const [filter, setFilter] = useState<"all" | ProposalReviewStatus>(initialProposal ? "all" : "pending")
+  const [search, setSearch] = useState(initialProposal)
   const [feedback, setFeedback] = useState("")
   const [uploading, setUploading] = useState(false)
   const savingReview = useRef(false)
@@ -290,6 +292,7 @@ export default function AdminSessionsPage() {
                         locale={locale}
                       />
                       <Badge variant="outline">{session.duration} {locale === "zh" ? "分钟" : "min"} · {kindLabel}</Badge>
+                      {session.co_speakers?.length ? <Badge variant="outline">{session.co_speakers.length} {locale === "zh" ? "位共同讲者" : "co-speaker(s)"}</Badge> : null}
                       {details && <Badge variant="outline">{details.language === "zh" ? "中文" : "English"}</Badge>}
                       {isGuestSubmission && <Badge variant="outline" className="border-amber-300 bg-amber-100 text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200">{locale === "zh" ? "访客投稿" : "Guest proposal"}</Badge>}
                     </div>
@@ -392,6 +395,7 @@ export default function AdminSessionsPage() {
                           <div><Label>{adminT.speaker[locale]}</Label><p className="break-words text-sm">{speakerLine}</p></div>
                           <div><Label>{details ? (locale === "zh" ? "议题简介" : "Abstract") : adminT.abstractEn[locale]}</Label><p className="whitespace-pre-wrap break-words text-sm">{session.abstract}</p></div>
                           {session.abstract_zh && <div><Label className="text-zinc-400">{adminT.abstractZh[locale]}</Label><p className="text-sm text-zinc-300">{session.abstract_zh}</p></div>}
+                          <CoSpeakersDetails speakers={session.co_speakers} locale={locale} />
                           {details?.outline && <div><Label>{locale === "zh" ? "议题大纲" : "Outline"}</Label><p className="whitespace-pre-wrap break-words text-sm">{details.outline}</p></div>}
                           {details && <div><Label>{locale === "zh" ? "个人简介" : "Speaker bio"}</Label><p className="whitespace-pre-wrap break-words text-sm">{details.bio}</p></div>}
                           {details?.photo_url && session.user_id && ownedProposalPhoto(details.photo_url,session.user_id) && <a className="text-sm underline underline-offset-4" href={details.photo_url} target="_blank" rel="noopener noreferrer">{locale === "zh" ? "查看个人照片" : "View speaker photo"}</a>}
@@ -439,4 +443,14 @@ export default function AdminSessionsPage() {
       )}
     </div>
   )
+}
+
+function SessionsRoute() {
+  const params = useSearchParams()
+  const proposal = params.get("proposal") || ""
+  return <AdminSessionsPage key={proposal} initialProposal={proposal} />
+}
+
+export default function AdminSessionsRoute() {
+  return <Suspense fallback={<Skeleton className="h-28 w-full" />}><SessionsRoute /></Suspense>
 }

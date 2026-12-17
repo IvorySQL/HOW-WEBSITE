@@ -1,3 +1,4 @@
+import type { CoSpeaker } from "../cfp/co-speakers.ts"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import type { ProposalDetails } from "../cfp/service.ts"
 import type { ProposalReviewStatus } from "../db/schema.ts"
@@ -11,6 +12,7 @@ export type AdminProposal = {
   speaker_id?: string | null; publication_status?: "draft" | "published"; published_at?: string | null
   profiles?: { full_name: string; company: string | null } | null
   proposal_details?: ProposalDetails | null
+  co_speakers?: CoSpeaker[]
   guest_email?: string | null
   account_email?: string | null
 }
@@ -66,6 +68,7 @@ export function proposalsToCSV(proposals: readonly AdminProposal[], locale: Loca
       "讲者姓名", "单位", "职位", "讲者简介", "讲者照片链接", "访客联系邮箱", "审核备注", "提交时间（ISO 8601）"]
     : ["Submission ID", "Title", "Chinese title", "Abstract", "Chinese abstract", "Outline", "Language", "Session type", "Minutes", "Review status",
       "Speaker name", "Organization", "Job title", "Speaker bio", "Speaker photo URL", "Guest contact email", "Review notes", "Submitted at (ISO 8601)"]
+  for (let i = 1; i <= 2; i++) headers.push(...(zh ? [`共同讲者 ${i} 姓名`, `共同讲者 ${i} 邮箱`, `共同讲者 ${i} 单位`, `共同讲者 ${i} 简介`] : [`Co-speaker ${i} name`, `Co-speaker ${i} email`, `Co-speaker ${i} company`, `Co-speaker ${i} bio`]))
   const rows = proposals.map((proposal) => {
     const details = proposal.proposal_details
     const type = topicTypes.find(value => value === proposal.type)
@@ -75,6 +78,7 @@ export function proposalsToCSV(proposals: readonly AdminProposal[], locale: Loca
       type ? topicLabels[type][zh ? 0 : 1] : proposal.type, proposal.duration, cfp[proposal.status]?.[locale] ?? proposal.status,
       details?.full_name || proposal.profiles?.full_name, details?.company || proposal.profiles?.company,
       details?.position, details?.bio, details?.photo_url, proposal.guest_email, proposal.admin_feedback, proposal.created_at,
+      ...[0, 1].flatMap(index => { const speaker = proposal.co_speakers?.[index]; return [speaker?.name, speaker?.email, speaker?.company, speaker?.bio] }),
     ]
   })
   return "\uFEFF" + [headers, ...rows].map(row => row.map(csvCell).join(",")).join("\r\n")

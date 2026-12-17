@@ -1,3 +1,4 @@
+import { coSpeakersSchema, type CoSpeaker } from "./co-speakers.ts"
 import type { SupabaseClient, User } from "@supabase/supabase-js"
 import { z } from "zod"
 import { cfpDurationOptions, cfpSessionTypes, getCFPState, parseCFPSettings } from "./settings.ts"
@@ -23,6 +24,7 @@ const detailsSchema = z.object({
 export type ProposalDetails = z.infer<typeof detailsSchema> & { has_guest_photo?: boolean }
 
 const proposalFields = {
+  coSpeakers: coSpeakersSchema.optional().default([]),
   requestId: z.uuid(),
   title: z.string().trim().min(1).max(200),
   abstract: z.string().trim().min(1).max(10000),
@@ -75,6 +77,7 @@ export async function submitGuestProposal(client: Pick<SupabaseClient, "rpc">, i
 export type Proposal = {
   id: string; title: string; title_zh: string | null; abstract: string; abstract_zh: string | null
   duration: number; type: CFPType
+  co_speakers?: CoSpeaker[]
   proposal_details?: ProposalDetails | null
   status: ProposalReviewStatus; admin_feedback: string | null; created_at: string
   updated_at: string; withdrawn_at: string | null
@@ -82,11 +85,12 @@ export type Proposal = {
 export type CFPData = { user: User | null; sessions: Proposal[]; policy: CFPPolicy | null; speaker?: {
   full_name: string; company: string | null; position: string | null; bio: string | null; bio_zh: string | null; avatar_url: string | null
 } | null }
-export const proposalColumns = "id,user_id,title,title_zh,abstract,abstract_zh,duration,type,status,admin_feedback,created_at,updated_at,withdrawn_at,proposal_details"
+export const proposalColumns = "id,user_id,title,title_zh,abstract,abstract_zh,duration,type,status,admin_feedback,created_at,updated_at,withdrawn_at,proposal_details,co_speakers"
 const columns = proposalColumns
 
 const managementSchema = z.object({ id: z.uuid(), expectedUserId: z.uuid(), expectedUpdatedAt: z.string().min(1).max(64) })
 const editSchema = managementSchema.extend({
+  coSpeakers: coSpeakersSchema.optional(),
   title: proposalFields.title, abstract: proposalFields.abstract,
   titleZh: z.string().trim().max(200), abstractZh: z.string().trim().max(10000),
   type: proposalFields.type, duration: proposalFields.duration, outline: z.string().trim().max(6000),
@@ -111,6 +115,7 @@ export async function managePendingProposal(client: SupabaseClient, input: unkno
     if (!cfpDurationOptions[edit.type].includes(edit.duration) && !(row.proposal_details == null && edit.type === row.type && edit.duration === row.duration)) throw new CFPError("invalid_input")
     patch = { title: edit.title, abstract: edit.abstract, title_zh: edit.titleZh || null, abstract_zh: edit.abstractZh || null,
       type: edit.type, duration: edit.duration,
+      ...(edit.coSpeakers ? { co_speakers: edit.coSpeakers } : {}),
       ...(row.proposal_details ? { proposal_details: { ...row.proposal_details, outline: edit.outline } } : {}),
     }
   }
@@ -157,6 +162,7 @@ export async function submitProposal(client: SupabaseClient, input: unknown, req
     if (!result.data) return null
     const row = result.data as unknown as Proposal & { user_id: string }
     if (row.id !== values.requestId || (Object.keys(fields) as (keyof typeof fields)[]).some(key => row[key] !== fields[key])) throw new CFPError("request_conflict")
+    if (JSON.stringify(coSpeakersSchema.parse(row.co_speakers ?? [])) !== JSON.stringify(values.coSpeakers)) throw new CFPError("request_conflict")
     const details = values.proposalDetails
     if (details && (!row.proposal_details || (Object.keys(details) as (keyof typeof details)[]).some(key => row.proposal_details?.[key] !== details[key]))) throw new CFPError("request_conflict")
     return row as Proposal
@@ -169,7 +175,7 @@ export async function submitProposal(client: SupabaseClient, input: unknown, req
   if (getCFPState(policy) !== "open") throw new CFPError("cfp_closed")
   if (!policy.sessionTypes.includes(values.type) || (!values.proposalDetails && !policy.durations.includes(values.duration as 15 | 30 | 45 | 60))) throw new CFPError("cfp_options_changed")
   const { data, error } = await client.from("sessions").insert({
-    id: values.requestId, ...fields, status: "pending", publication_status: "draft",
+    id: values.requestId, ...fields, co_speakers: values.coSpeakers, status: "pending", publication_status: "draft",
     ...(values.proposalDetails ? { proposal_details:values.proposalDetails } : {}),
   }).select(columns).single()
   // A write can commit before its response is lost. Recover only this owner's matching request.
