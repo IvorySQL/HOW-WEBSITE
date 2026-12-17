@@ -231,11 +231,20 @@ application path. Local review in this workflow uses ego-lite instead.
 
 ## Production Boundary
 
-Account email requests live at `/auth/forgot-password` and
-`/auth/resend-confirmation`. Add the deployed site's `/auth/callback` and
-`/auth/confirm` URLs to Supabase Auth's redirect allowlist. Keep PKCE emails in
-the browser that requested them. The native password reset page is
-`/auth/reset-password`; callback failures do not authorize it using an old session.
+Sign-in and account creation use Supabase email magic links (`signInWithOtp`) or
+Google at `/auth/login`. Existing `/auth/register`, `/auth/forgot-password`, and
+`/auth/resend-confirmation` links open the same passwordless form. The old password
+signup API returns 410. Email requests pass through `/api/auth/magic-link` to
+record privacy consent and preserve the browser's PKCE challenge.
+
+Enable Email sign-in, new user signups, and Google in the site's Supabase project.
+Add each deployed site's `/auth/callback` URL to the Auth redirect allowlist.
+The Magic Link and Confirm Signup email templates should contain
+`{{ .ConfirmationURL }}` so both existing and new users receive a clickable link.
+Open PKCE email links in the browser that requested them. The callback also
+supports `token_hash` with `type=magiclink` or `type=email` for custom templates.
+The legacy password reset callback remains available for previously sent emails.
+Real email delivery and Google provider configuration require a deployed smoke test.
 See `docs/STATUS.md` for current release status and remaining verification gaps.
 
 Review the local screenshots and verification results before production work.

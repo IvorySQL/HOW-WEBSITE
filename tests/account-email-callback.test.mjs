@@ -55,3 +55,20 @@ test("Google PKCE returns to the requested page; canceled authorization gets a G
   const canceled = await get("/auth/callback?flow=google&next=%2Fcfp&error=access_denied&error_description=upstream-details")
   assert.equal(canceled.headers.get("location"), "https://conference.example/auth/login?error=google_auth_failed&redirect=%2Fcfp")
 })
+
+for (const type of ["magiclink", "email"]) {
+  test(`${type} token hash signs in and preserves the intended destination`, async () => {
+    const get = route({ verifyOtp: async input => {
+      assert.equal(input.type, type)
+      assert.equal(input.token_hash, "one-use-token")
+      return { data: { session: { access_token: "fixture" } }, error: null }
+    } })
+    const response = await get(`/auth/callback?token_hash=one-use-token&type=${type}&next=%2Fregister`)
+    assert.equal(response.headers.get("location"), "https://conference.example/register")
+  })
+}
+test("magic-link PKCE succeeds only with a session; expired links offer a retry", async () => {
+  const get = route({ exchangeCodeForSession: async code => ({ data: { session: code === "valid" ? { access_token: "fixture" } : null }, error: null }) })
+  assert.equal((await get("/auth/callback?code=valid&next=%2Fcfp")).headers.get("location"), "https://conference.example/cfp")
+  assert.equal((await get("/auth/callback?code=expired&next=%2Fcfp")).headers.get("location"), "https://conference.example/auth/login?error=auth_failed&redirect=%2Fcfp")
+})

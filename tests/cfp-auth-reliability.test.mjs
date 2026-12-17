@@ -112,21 +112,29 @@ test("Auth error codes are mapped without backend message leakage", async () => 
   const { authErrorCode } = await auth()
   assert.equal(authErrorCode({ code: "invalid_credentials" }), "invalid_credentials")
   assert.equal(authErrorCode({ code: "email_not_confirmed" }), "email_not_confirmed")
+  assert.equal(authErrorCode({ code: "email_exists" }), "email_exists")
+  assert.equal(authErrorCode({ code: "user_already_exists" }), "email_exists")
   assert.equal(authErrorCode({ status: 429 }), "rate_limited")
   assert.equal(authErrorCode({ message: "private internal detail" }), "operation_failed")
 })
 
-test("password login normalizes email but not password and rejects empty success and exceptions", async () => {
+test("magic-link login normalizes email, enables signup, and handles errors without requiring a session", async () => {
   const { signInAccount } = await auth()
   const db = client(() => json(null))
-  db.auth.signInWithPassword = async ({ email, password }) => {
+  const callback = "https://conference.example/auth/callback?next=%2Fcfp"
+  db.auth.signInWithOtp = async ({ email, options }) => {
     assert.equal(email, "speaker@example.test")
-    assert.equal(password, " secret ")
-    return { data: { user, session: { access_token: "fixture" } }, error: null }
+    assert.equal(options.emailRedirectTo, callback)
+    assert.equal(options.shouldCreateUser, true)
+    assert.equal(options.data.privacyAccepted, true)
+    return { data: { user: null, session: null }, error: null }
   }
-  assert.equal((await signInAccount(db, { email: " speaker@example.test ", password: " secret " })).user.id, user.id)
-  db.auth.signInWithPassword = async () => ({ data: { user: null, session: null }, error: null })
-  await assert.rejects(signInAccount(db, { email: user.email, password: "secret" }), e => e.code === "operation_failed")
-  db.auth.signInWithPassword = async () => { throw Error("private network failure") }
-  await assert.rejects(signInAccount(db, { email: user.email, password: "secret" }), e => e.code === "operation_failed")
+  await signInAccount(db, { email: " speaker@example.test ", privacyAccepted: true }, callback)
+  for (const input of [{ email: "bad", privacyAccepted: true }, { email: user.email }, { email: user.email, privacyAccepted: true, password: "old-password" }]) {
+    await assert.rejects(signInAccount(db, input, callback), e => e.code === "invalid_input")
+  }
+  db.auth.signInWithOtp = async () => ({ data: { user: null, session: null }, error: { status: 429 } })
+  await assert.rejects(signInAccount(db, { email: user.email, privacyAccepted: true }, callback), e => e.code === "rate_limited")
+  db.auth.signInWithOtp = async () => { throw Error("private network failure") }
+  await assert.rejects(signInAccount(db, { email: user.email, privacyAccepted: true }, callback), e => e.code === "operation_failed")
 })
