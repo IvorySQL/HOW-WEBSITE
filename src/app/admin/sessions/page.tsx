@@ -4,6 +4,8 @@ import Link from "next/link"
 import { useSearchParams } from "next/navigation"
 import { ownedProposalPhoto } from "@/lib/cfp/service"
 import { isProposalDecision, notificationCsv, topicLabels, topicTypes } from "@/lib/notifications"
+import { DirectoryFilter } from "@/components/admin/directory-filter"
+import { matchesProposal } from "@/lib/admin/directory-filters"
 import type { ProposalDecision, ProposalReviewStatus } from "@/lib/db/schema"
 
 import { useLocale } from "@/lib/i18n/provider"
@@ -76,6 +78,15 @@ function AdminSessionsPage({ initialProposal = "" }: { initialProposal?: string 
   const [loadError, setLoadError] = useState(false)
   const [filter, setFilter] = useState<"all" | ProposalReviewStatus>(initialProposal ? "all" : "pending")
   const [search, setSearch] = useState(initialProposal)
+  const [typeFilter, setTypeFilter] = useState("all")
+  const [languageFilter, setLanguageFilter] = useState("all")
+  const [publicationFilter, setPublicationFilter] = useState("all")
+  const [accountFilter, setAccountFilter] = useState("all")
+  const extraFilters = [typeFilter, languageFilter, publicationFilter, accountFilter].some(value => value !== "all")
+  const t = (zh: string, en: string) => locale === "zh" ? zh : en
+  function clearFilters() {
+    setSearch(""); setFilter("all"); setTypeFilter("all"); setLanguageFilter("all"); setPublicationFilter("all"); setAccountFilter("all")
+  }
   const [feedback, setFeedback] = useState("")
   const [uploading, setUploading] = useState(false)
   const savingReview = useRef(false)
@@ -154,12 +165,9 @@ function AdminSessionsPage({ initialProposal = "" }: { initialProposal?: string 
     finally { setUploading(false) }
   }
 
-  const filtered = sessions.filter((s) => {
-    const statusMatch = filter === "all" || s.status === filter
-    const q = search.toLowerCase()
-    const searchMatch = !q || [s.title,s.title_zh,s.proposal_details?.full_name,s.profiles?.full_name,s.guest_email,s.account_email,s.id].some(value => value?.toLowerCase().includes(q))
-    return statusMatch && searchMatch
-  })
+  const filtered = sessions.filter(session => matchesProposal(session, {
+    search, status: filter, type: typeFilter, language: languageFilter, publication: publicationFilter, account: accountFilter,
+  }))
   const guests = filtered.filter(session => session.guest_email)
 
   function exportGuests() {
@@ -194,7 +202,7 @@ function AdminSessionsPage({ initialProposal = "" }: { initialProposal?: string 
       <div className="flex flex-wrap items-center gap-3 mb-6">
         <div className="relative flex-1 max-w-xs">
           <Search className="h-4 w-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-          <Input placeholder={adminT.searchProposals[locale]} value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9" />
+          <Input aria-label={adminT.searchProposals[locale]} placeholder={adminT.searchProposals[locale]} value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9" />
         </div>
         <Select value={filter} onValueChange={(v) => setFilter(v as typeof filter)}>
           <SelectTrigger className="w-40" aria-label={locale === "zh" ? "审核状态" : "Review status"}><Filter className="size-4" /><SelectValue>{filter === "all" ? adminT.all[locale] : cfpT[filter][locale]}</SelectValue></SelectTrigger>
@@ -207,6 +215,20 @@ function AdminSessionsPage({ initialProposal = "" }: { initialProposal?: string 
             <SelectItem value="rejected">{cfpT.rejected[locale]}</SelectItem>
           </SelectContent>
         </Select>
+        <DirectoryFilter label={t("议题类型", "Talk type")} value={typeFilter} onChange={setTypeFilter} options={[
+          { value: "all", label: t("所有议题类型", "All talk types") },
+          ...topicTypes.map(value => ({ value, label: topicLabels[value][locale === "zh" ? 0 : 1] })),
+        ]} />
+        <DirectoryFilter label={t("语言", "Language")} value={languageFilter} onChange={setLanguageFilter} options={[
+          { value: "all", label: t("所有语言", "All languages") }, { value: "en", label: "English" }, { value: "zh", label: "中文" }, { value: "unknown", label: t("未指定语言", "Language not specified") },
+        ]} />
+        <DirectoryFilter label={t("发布状态", "Publication status")} value={publicationFilter} onChange={setPublicationFilter} options={[
+          { value: "all", label: t("所有发布状态", "All publication states") }, { value: "published", label: t("已发布", "Published") }, { value: "draft", label: t("未发布", "Not published") },
+        ]} />
+        <DirectoryFilter label={t("投稿者类型", "Submitter type")} value={accountFilter} onChange={setAccountFilter} options={[
+          { value: "all", label: t("所有投稿者", "All submitters") }, { value: "guest", label: t("访客投稿", "Guest submissions") }, { value: "registered", label: t("注册用户投稿", "Registered submissions") },
+        ]} />
+        {(search || filter !== "all" || extraFilters) && <Button variant="ghost" size="sm" onClick={clearFilters}>{t("清除筛选", "Clear filters")}</Button>}
         <DropdownMenu>
           <DropdownMenuTrigger disabled={loading || loadError || reviewBusy || !sessions.length} render={<Button size="sm" variant="outline" />}>
             <Download />{locale === "zh" ? "导出议题 CSV" : "Export proposals CSV"}
@@ -216,7 +238,7 @@ function AdminSessionsPage({ initialProposal = "" }: { initialProposal?: string 
             <DropdownMenuItem disabled={!filtered.length} onClick={() => exportProposals("filtered")}>{locale === "zh" ? "当前筛选结果" : "Current filtered results"} ({filtered.length})</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-        {isProposalDecision(filter) && <Button size="sm" variant="outline"
+        {isProposalDecision(filter) && !extraFilters && <Button size="sm" variant="outline"
           render={<Link href={`/admin/notifications?audience=${filter}&mode=result&query=${encodeURIComponent(search.trim())}`} />} nativeButton={false}>
           {locale === "zh" ? "通知 / 导出账号投稿" : "Notify or export account proposals"}
         </Button>}
@@ -225,6 +247,7 @@ function AdminSessionsPage({ initialProposal = "" }: { initialProposal?: string 
         </Button>}
       </div>
 
+      {!loading && !loadError && <p role="status" className="mb-3 text-sm text-muted-foreground">{t(`显示 ${filtered.length} / ${sessions.length} 个议题`, `Showing ${filtered.length} of ${sessions.length} proposals`)}</p>}
       {loading ? (
         <div className="space-y-4">{[1, 2, 3].map((i) => <Skeleton key={i} className="h-24 w-full bg-zinc-800" />)}</div>
       ) : loadError ? (

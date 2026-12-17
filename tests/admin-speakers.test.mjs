@@ -84,3 +84,27 @@ test("identity lookup errors fail visibly instead of silently showing duplicate 
  } } })
  await assert.rejects(loadAdminSpeakers(db), { message: "identity unavailable" })
 })
+test("small directories need only three requests, without empty pagination probes", async () => {
+ const requests = []
+ const db = createClient("https://db.example.test", "test-key", { auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: (input, init) => {
+  const url = new URL(input)
+  requests.push(url.pathname)
+  if (url.pathname.includes("/rpc/")) return Response.json([])
+  assert.match(new Headers(init.headers).get("prefer"), /count=exact/)
+  return Response.json(url.pathname.endsWith("/speakers") ? [speaker] : [association], { headers: { "content-range": "0-0/1" } })
+ } } })
+ assert.equal((await loadAdminSpeakers(db)).length, 1)
+ assert.equal(requests.length, 3)
+})
+test("a server row cap below the requested limit does not truncate the directory", async () => {
+ let speakerReads = 0
+ const db = client(input => {
+  const url = new URL(input)
+  if (!url.pathname.endsWith("/speakers")) return Response.json([], { headers: { "content-range": "*/0" } })
+  speakerReads++
+  const afterFirst = url.searchParams.has("id")
+  return Response.json([{ ...speaker, id: afterFirst ? "b" : "a", source: "manual" }], { headers: { "content-range": afterFirst ? "0-0/1" : "0-0/2" } })
+ })
+ assert.deepEqual((await loadAdminSpeakers(db)).map(row => row.id), ["a", "b"])
+ assert.equal(speakerReads, 2)
+})

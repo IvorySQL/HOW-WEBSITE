@@ -17,7 +17,7 @@ export async function loadAdminSpeakers(client: Pick<SupabaseClient, "from" | "r
     const rows: AdminSpeaker[] = []
     let cursor: string | undefined
     while (true) {
-      let query = client.from("speakers").select("*").order("id").limit(500)
+      let query = client.from("speakers").select("*", { count: "exact" }).order("id").limit(500)
       if (cursor) query = query.gt("id", cursor)
       const result = await query
       if (result.error) throw result.error
@@ -27,6 +27,8 @@ export async function loadAdminSpeakers(client: Pick<SupabaseClient, "from" | "r
       const next = page.at(-1)!.id
       if (!next || (cursor && next <= cursor)) throw new Error("speaker_pagination_failed")
       rows.push(...page); cursor = next
+      // Count covers the remaining keyset range, including any server row cap.
+      if (result.count !== null && page.length >= result.count) return rows
     }
   }
   async function associations() {
@@ -34,7 +36,7 @@ export async function loadAdminSpeakers(client: Pick<SupabaseClient, "from" | "r
     let cursor: Association | undefined
     while (true) {
       let query = client.from("cfp_session_speakers")
-        .select("speaker_id,session_id,position,role,contact_email,session:sessions!inner(id,title,status,user_id,withdrawn_at)")
+        .select("speaker_id,session_id,position,role,contact_email,session:sessions!inner(id,title,status,user_id,withdrawn_at)", { count: "exact" })
         .is("session.withdrawn_at", null).order("session_id").order("position").limit(1000)
       if (cursor) query = query.or(`session_id.gt.${cursor.session_id},and(session_id.eq.${cursor.session_id},position.gt.${cursor.position})`)
       const result = await query
@@ -45,18 +47,25 @@ export async function loadAdminSpeakers(client: Pick<SupabaseClient, "from" | "r
       const next = page.at(-1)!
       if (!next.session_id || (cursor && (next.session_id < cursor.session_id || (next.session_id === cursor.session_id && next.position <= cursor.position)))) throw new Error("speaker_pagination_failed")
       rows.push(...page); cursor = next
+      // Count covers the remaining keyset range, including any server row cap.
+      if (result.count !== null && page.length >= result.count) return rows
     }
   }
-  const [rows, links] = await Promise.all([speakers(), associations()])
-  const accounts = new Map<string, string>()
-  for (let offset = 0; offset < rows.length; offset += 500) {
-    const { data, error } = await client.rpc("admin_speaker_accounts", { p_speaker_ids: rows.slice(offset, offset + 500).map(row => row.id) })
-    if (error) throw error
-    if (!data) throw new Error("speaker_accounts_load_failed")
-    for (const item of data as { speaker_id: string; registered_profile_id: string | null }[]) {
-      if (item.registered_profile_id) accounts.set(item.speaker_id, item.registered_profile_id)
+  async function speakersWithAccounts() {
+    const rows = await speakers()
+    const accounts = new Map<string, string>()
+    for (let offset = 0; offset < rows.length; offset += 500) {
+      const { data, error } = await client.rpc("admin_speaker_accounts", { p_speaker_ids: rows.slice(offset, offset + 500).map(row => row.id) })
+      if (error) throw error
+      if (!data) throw new Error("speaker_accounts_load_failed")
+      for (const item of data as { speaker_id: string; registered_profile_id: string | null }[]) {
+        if (item.registered_profile_id) accounts.set(item.speaker_id, item.registered_profile_id)
+      }
     }
+    return { rows, accounts }
   }
+  // Identity resolution need not wait for all proposal associations to arrive.
+  const [{ rows, accounts }, links] = await Promise.all([speakersWithAccounts(), associations()])
   const bySpeaker = new Map<string, SpeakerSession[]>()
   for (const link of links) {
     if (!link.session || link.session.withdrawn_at) continue

@@ -1,6 +1,8 @@
 "use client"
 
 import Link from "next/link"
+import { DirectoryFilter } from "@/components/admin/directory-filter"
+import { matchesSpeaker } from "@/lib/admin/directory-filters"
 import { Badge } from "@/components/ui/badge"
 import { cfp } from "@/lib/i18n/translations"
 import { loadAdminSpeakers, type AdminSpeaker } from "@/lib/admin/speakers"
@@ -108,6 +110,14 @@ export default function AdminSpeakersPage() {
   const locale = useLocale()
   const mockMode = isMockMode()
   const [speakers, setSpeakers] = useState<AdminSpeaker[]>(() => mockMode ? getMockSpeakers() : [])
+  const [search, setSearch] = useState("")
+  const [roleFilter, setRoleFilter] = useState("all")
+  const [accountFilter, setAccountFilter] = useState("all")
+  const [publicationFilter, setPublicationFilter] = useState("all")
+  const t = (zh: string, en: string) => locale === "zh" ? zh : en
+  function clearFilters() {
+    setSearch(""); setRoleFilter("all"); setAccountFilter("all"); setPublicationFilter("all")
+  }
   const [loadError, setLoadError] = useState(false)
   const [loading, setLoading] = useState(!mockMode)
   const [saving, setSaving] = useState(false)
@@ -119,8 +129,8 @@ export default function AdminSpeakersPage() {
   const busy = saving || uploads > 0
 
   const sortedSpeakers = useMemo(
-    () => [...speakers].sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name)),
-    [speakers]
+    () => speakers.filter(speaker => matchesSpeaker(speaker, { search, role: roleFilter, account: accountFilter, publication: publicationFilter })).sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name)),
+    [speakers, search, roleFilter, accountFilter, publicationFilter]
   )
 
   const loadSpeakers = useCallback(async () => {
@@ -235,6 +245,23 @@ export default function AdminSpeakersPage() {
         <Button onClick={() => openEditor()}><Plus />{locale === "zh" ? "添加讲者" : "Add speaker"}</Button>
       </div>
 
+      <div className="flex flex-wrap items-center gap-3">
+        <Input type="search" aria-label={t("搜索讲者", "Search speakers")} placeholder={t("搜索姓名、邮箱或单位", "Search name, email or company")} value={search} onChange={event => setSearch(event.target.value)} className="w-full sm:max-w-xs" />
+        <DirectoryFilter label={t("讲者角色", "Speaker role")} value={roleFilter} onChange={setRoleFilter} options={[
+          { value: "all", label: t("所有讲者角色", "All speaker roles") }, { value: "primary", label: t("主讲者", "Primary speaker") }, { value: "co", label: t("共同讲者", "Co-speaker") },
+        ]} />
+        <DirectoryFilter label={t("账户类型", "Account type")} value={accountFilter} onChange={setAccountFilter} options={[
+          { value: "all", label: t("所有账户类型", "All account types") }, { value: "guest", label: t("访客讲者", "Guest speaker") }, { value: "registered", label: t("注册讲者", "Registered speaker") },
+        ]} />
+        <DirectoryFilter label={t("发布状态", "Publication status")} value={publicationFilter} onChange={setPublicationFilter} options={[
+          { value: "all", label: t("所有发布状态", "All publication states") }, { value: "published", label: t("已发布", "Published") }, { value: "draft", label: t("未发布", "Not published") },
+        ]} />
+        {(search || roleFilter !== "all" || accountFilter !== "all" || publicationFilter !== "all") && <Button variant="ghost" size="sm" onClick={clearFilters}>{t("清除筛选", "Clear filters")}</Button>}
+      </div>
+      {!loading && !loadError && <p role="status" className="text-sm text-muted-foreground">
+        {t(`显示 ${sortedSpeakers.length} / ${speakers.length} 位讲者`, `Showing ${sortedSpeakers.length} of ${speakers.length} speakers`)}
+        {publicationFilter !== "all" && ` · ${t("发布筛选包含已归组的讲者记录。", "Publication filters include grouped speaker records.")}`}
+      </p>}
       {loading ? (
         <div className="space-y-3">{[1, 2, 3].map((item) => <Skeleton key={item} className="h-28 w-full" />)}</div>
       ) : loadError ? (
@@ -242,7 +269,7 @@ export default function AdminSpeakersPage() {
       ) : sortedSpeakers.length === 0 ? (
         <div className="border-y py-16 text-center text-muted-foreground">
           <UserRound className="mx-auto mb-3 size-8" />
-          <p>{locale === "zh" ? "还没有讲者" : "No speakers yet"}</p>
+          <p>{speakers.length ? t("没有符合筛选条件的讲者", "No speakers match your filters") : t("还没有讲者", "No speakers yet")}</p>
         </div>
       ) : (
         <div className="grid gap-3">
