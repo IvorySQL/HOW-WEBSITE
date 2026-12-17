@@ -2,8 +2,8 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { createClient } from "@supabase/supabase-js"
 import { loadAdminSpeakers } from "../src/lib/admin/speakers.ts"
-function client(fetch) {
- return createClient("https://db.example.test", "test-key", { auth: { persistSession: false, autoRefreshToken: false }, global: { fetch } })
+function client(fetch, accounts = []) {
+ return createClient("https://db.example.test", "test-key", { auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: (input, init) => new URL(input).pathname.endsWith("/rpc/admin_speaker_accounts") ? Response.json(accounts) : fetch(input, init) } })
 }
 const speaker = { id: "a", name: "Speaker", source: "cfp", publication_status: "draft" }
 const association = { speaker_id: "a", session_id: "session-a", position: 0, role: "primary", contact_email: "guest@example.test", session: { id: "session-a", title: "Title", status: "pending", user_id: null, withdrawn_at: null } }
@@ -40,4 +40,47 @@ test("withdrawn associations are never displayed, and registered submissions los
 test("failed association reads fail the whole directory rather than hiding sessions", async () => {
  const db = client(input => new URL(input).pathname.endsWith("/speakers") ? Response.json([]) : Response.json({ message: "association unavailable" }, { status: 403 }))
  await assert.rejects(loadAdminSpeakers(db), { message: "association unavailable" })
+})
+
+test("verified accounts group guest and registered proposals under the account profile", async () => {
+ const db = client(input => {
+  const url = new URL(input), q = url.searchParams
+  if (url.pathname.endsWith("/speakers")) return Response.json(q.has("id") ? [] : [speaker, { ...speaker, id: "b", name: "Account name", profile_id: "owner" }])
+  return Response.json(q.has("or") ? [] : [association, { ...association, speaker_id: "b", session_id: "session-b", session: { ...association.session, id: "session-b", user_id: "owner" } }])
+ }, [{ speaker_id: "a", registered_profile_id: "owner" }, { speaker_id: "b", registered_profile_id: "owner" }])
+ const rows = await loadAdminSpeakers(db)
+ assert.equal(rows.length, 1)
+ assert.equal(rows[0].id, "b")
+ assert.equal(rows[0].name, "Account name")
+ assert.equal(rows[0].registered, true)
+ assert.equal(rows[0].sessions.length, 2)
+ assert.equal(rows[0].sessions[1].guest, true)
+ assert.equal(rows[0].otherRecords[0].id, "a")
+})
+test("matching names and contact emails alone do not group unverified accounts", async () => {
+ const db = client(input => {
+  const url = new URL(input), q = url.searchParams
+  if (url.pathname.endsWith("/speakers")) return Response.json(q.has("id") ? [] : [speaker, { ...speaker, id: "b", profile_id: "owner" }])
+  return Response.json(q.has("or") ? [] : [association, { ...association, speaker_id: "b", session_id: "session-b", session: { ...association.session, id: "session-b", user_id: "owner" } }])
+ })
+ assert.equal((await loadAdminSpeakers(db)).length, 2)
+})
+test("published duplicate records remain manageable within a single registered speaker", async () => {
+ const db = client(input => {
+  const url = new URL(input)
+  return Response.json(url.pathname.endsWith("/speakers") && !url.searchParams.has("id") ? [
+   { ...speaker, publication_status: "published" }, { ...speaker, id: "b", profile_id: "owner" }
+  ] : [])
+ }, [{ speaker_id: "a", registered_profile_id: "owner" }, { speaker_id: "b", registered_profile_id: "owner" }])
+ const [row] = await loadAdminSpeakers(db)
+ assert.equal(row.id, "b")
+ assert.equal(row.otherRecords[0].publication_status, "published")
+})
+test("identity lookup errors fail visibly instead of silently showing duplicate guest cards", async () => {
+ const db = createClient("https://db.example.test", "test-key", { auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: input => {
+  const url = new URL(input)
+  if (url.pathname.endsWith("/rpc/admin_speaker_accounts")) return Response.json({ message: "identity unavailable" }, { status: 403 })
+  return Response.json(url.pathname.endsWith("/speakers") && !url.searchParams.has("id") ? [speaker] : [])
+ } } })
+ await assert.rejects(loadAdminSpeakers(db), { message: "identity unavailable" })
 })

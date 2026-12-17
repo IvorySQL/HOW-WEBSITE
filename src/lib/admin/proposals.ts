@@ -10,6 +10,7 @@ export type AdminProposal = {
   duration: number; type: string; status: ProposalReviewStatus; admin_feedback: string | null; slides_url: string | null
   video_url: string | null; created_at: string; updated_at?: string
   speaker_id?: string | null; publication_status?: "draft" | "published"; published_at?: string | null
+  primary_speaker?: { id: string; name: string; publication_status: "draft" | "published" } | null
   profiles?: { full_name: string; company: string | null } | null
   proposal_details?: ProposalDetails | null
   co_speakers?: CoSpeaker[]
@@ -24,7 +25,7 @@ export async function loadAdminProposals(client: Pick<SupabaseClient, "from" | "
   let cursor: Pick<AdminProposal, "created_at" | "id"> | undefined
   while (true) {
     let query = client.from("sessions")
-      .select("*, profiles!sessions_user_id_fkey(full_name, company)").is("withdrawn_at", null)
+      .select("*, profiles!sessions_user_id_fkey(full_name, company),cfp_session_speakers(position,speaker:speakers(id,name,publication_status))").is("withdrawn_at", null)
       .order("created_at", { ascending: false }).order("id").limit(1000)
     if (boundary) query = query.lte("created_at", boundary)
     if (cursor) query = query.or(`created_at.lt.${cursor.created_at},and(created_at.eq.${cursor.created_at},id.gt.${cursor.id})`)
@@ -34,7 +35,7 @@ export async function loadAdminProposals(client: Pick<SupabaseClient, "from" | "
     if (!data.length) return rows
 
     // Preserve PostgreSQL timestamp precision when advancing the cursor.
-    const page = data as unknown as AdminProposal[]
+    const page = data as unknown as (AdminProposal & { cfp_session_speakers?: { position: number; speaker: AdminProposal["primary_speaker"] }[] })[]
     const owners = [...new Set(page.flatMap(row => row.user_id ? [row.user_id] : []))]
     const emails = new Map<string, string | null>()
     if (owners.length) {
@@ -49,7 +50,8 @@ export async function loadAdminProposals(client: Pick<SupabaseClient, "from" | "
     for (const row of page) {
       if (!row.id || !row.created_at || seen.has(row.id)) throw new Error("proposal_pagination_failed")
       seen.add(row.id)
-      rows.push({ ...row, account_email: row.user_id ? emails.get(row.user_id) ?? null : null })
+      const { cfp_session_speakers: associations, ...proposal } = row
+      rows.push({ ...proposal, primary_speaker: associations?.find(link => link.position === 0)?.speaker ?? null, account_email: row.user_id ? emails.get(row.user_id) ?? null : null })
     }
     cursor = page[page.length - 1]
   }

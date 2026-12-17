@@ -31,18 +31,6 @@ import { uploadSessionMedia } from "@/lib/admin/session-media"
 import { CoSpeakersDetails } from "@/components/cfp/co-speakers-details"
 import { loadAdminProposals, proposalsToCSV, type AdminProposal } from "@/lib/admin/proposals"
 
-type PublishedSpeakerOption = {
-  id: string
-  name: string
-  name_zh: string | null
-  publication_status?: "published"
-}
-
-const mockPublishedSpeakers: PublishedSpeakerOption[] = [
-  { id: "mock-speaker-1", name: "Digoal", name_zh: "德哥", publication_status: "published" },
-  { id: "mock-speaker-2", name: "Zhou Fei", name_zh: "周飞", publication_status: "published" },
-]
-
 const mockSessions: AdminProposal[] = [
   { id: "ms1", user_id: "u1", title: "High-Performance JSON Queries in PostgreSQL 18", title_zh: "PostgreSQL 18 高性能 JSON 查询", abstract: "Exploring the new JSON optimizations in PostgreSQL 18, including parallel index scans and improved JSONPath performance.", abstract_zh: "探索 PostgreSQL 18 中新的 JSON 优化，包括并行索引扫描和改进的 JSONPath 性能。", duration: 45, type: "talk", status: "pending", admin_feedback: null, slides_url: null, video_url: null, created_at: "2027-01-15", profiles: { full_name: "Li Wei", company: "Independent" } },
   { id: "ms2", user_id: "u2", title: "Building a Real-Time Analytics Platform with PostgreSQL + ClickHouse", title_zh: "用 PostgreSQL + ClickHouse 构建实时分析平台", abstract: "How we combined PostgreSQL for OLTP with ClickHouse for OLAP using logical replication.", abstract_zh: "如何使用逻辑复制将 PostgreSQL (OLTP) 与 ClickHouse (OLAP) 结合。", duration: 30, type: "talk", status: "pending", admin_feedback: null, slides_url: null, video_url: null, created_at: "2027-01-18", profiles: { full_name: "Wang Fang", company: "Kuaishou" } },
@@ -68,12 +56,7 @@ function statusBadge(status: string, locale: "en" | "zh") {
 
 async function fetchSessionData() {
   const supabase = createClient()
-  const [sessions, speakers] = await Promise.all([
-    loadAdminProposals(supabase),
-    supabase.from("published_speakers").select("id, name, name_zh").order("sort_order"),
-  ])
-  if (speakers.error) throw speakers.error
-  return { sessions, speakers: (speakers.data as PublishedSpeakerOption[]) || [] }
+  return { sessions: await loadAdminProposals(supabase) }
 }
 
 function downloadCsv(csv: string, filename: string) {
@@ -89,7 +72,6 @@ function AdminSessionsPage({ initialProposal = "" }: { initialProposal?: string 
   const mock = isMockMode()
   const locale = useLocale()
   const [sessions, setSessions] = useState<AdminProposal[]>(() => mock ? mockSessions.map((session) => ({ ...session, speaker_id: session.status === "approved" ? "mock-speaker-1" : null, publication_status: "draft", published_at: null })) : [])
-  const [publishedSpeakers, setPublishedSpeakers] = useState<PublishedSpeakerOption[]>(() => mock ? mockPublishedSpeakers : [])
   const [loading, setLoading] = useState(!mock)
   const [loadError, setLoadError] = useState(false)
   const [filter, setFilter] = useState<"all" | ProposalReviewStatus>(initialProposal ? "all" : "pending")
@@ -104,7 +86,6 @@ function AdminSessionsPage({ initialProposal = "" }: { initialProposal?: string 
     try {
       const data = await fetchSessionData()
       setSessions(data.sessions)
-      setPublishedSpeakers(data.speakers)
       setLoadError(false)
     } catch {
       setLoadError(true)
@@ -117,7 +98,7 @@ function AdminSessionsPage({ initialProposal = "" }: { initialProposal?: string 
     if (mock) return
     let cancelled = false
     fetchSessionData()
-      .then((data) => { if (!cancelled) { setSessions(data.sessions); setPublishedSpeakers(data.speakers) } })
+      .then((data) => { if (!cancelled) { setSessions(data.sessions) } })
       .catch(() => { if (!cancelled) setLoadError(true) })
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
@@ -155,25 +136,6 @@ function AdminSessionsPage({ initialProposal = "" }: { initialProposal?: string 
       await loadSessions()
     } catch { toast.error(locale === "zh" ? "操作失败，请稍后重试" : "Action failed. Please try again.") }
     finally { savingReview.current = false; setReviewBusy(false) }
-  }
-
-  async function assignSpeaker(sessionId: string, speakerId: string) {
-    const value = speakerId === "unassigned" ? null : speakerId
-    if (isMockMode()) {
-      setSessions((current) => current.map((session) => session.id === sessionId
-        ? { ...session, speaker_id: value, updated_at: new Date().toISOString() }
-        : session))
-      return
-    }
-
-    const supabase = createClient()
-    const { error } = await supabase.from("sessions").update({ speaker_id: value }).eq("id", sessionId)
-    if (error) {
-      toast.error(locale === "zh" ? "讲者绑定失败" : "Unable to assign speaker")
-      return
-    }
-    toast.success(locale === "zh" ? "讲者绑定已保存" : "Speaker assignment saved")
-    loadSessions()
   }
 
   async function uploadMedia(id: string, file: File, type: "slides" | "video") {
@@ -272,6 +234,7 @@ function AdminSessionsPage({ initialProposal = "" }: { initialProposal?: string 
       ) : (
         <div className="space-y-4">
           {filtered.map((session) => {
+            const hasPendingChanges = session.publication_status === "published" && (Boolean(session.published_at && (session.updated_at ?? session.created_at) > session.published_at) || Boolean(session.primary_speaker && session.primary_speaker.id !== session.speaker_id))
             const details = session.proposal_details
             const isGuestSubmission = session.user_id === null && !!session.guest_email
             const speakerName = details?.full_name || session.profiles?.full_name
@@ -289,6 +252,7 @@ function AdminSessionsPage({ initialProposal = "" }: { initialProposal?: string 
                         status={session.publication_status ?? "draft"}
                         publishedAt={session.published_at ?? null}
                         updatedAt={session.updated_at ?? session.created_at}
+                        hasPendingChanges={hasPendingChanges}
                         locale={locale}
                       />
                       <Badge variant="outline">{session.duration} {locale === "zh" ? "分钟" : "min"} · {kindLabel}</Badge>
@@ -312,54 +276,16 @@ function AdminSessionsPage({ initialProposal = "" }: { initialProposal?: string 
                         <p className="text-sm text-zinc-300">{session.admin_feedback}</p>
                       </div>
                     )}
-
-                    {(session.status === "approved" || session.status === "confirmed" || session.publication_status === "published") && (
-                      <div className="mt-4 border-t border-zinc-800 pt-4">
-                        <p className="mb-3 text-xs font-medium uppercase text-muted-foreground">
-                          {adminT.websitePublication[locale]}
-                        </p>
-                        <div className="flex flex-wrap items-center gap-3">
-                          <Select value={session.speaker_id ?? "unassigned"} onValueChange={(value) => assignSpeaker(session.id, value ?? "unassigned")}>
-                            <SelectTrigger className="w-full sm:w-64">
-                              <SelectValue placeholder={adminT.assignPublishedSpeaker[locale]}>
-                                {session.speaker_id
-                                  ? (() => {
-                                      const speaker = publishedSpeakers.find((item) => item.id === session.speaker_id)
-                                      if (!speaker) return adminT.assignPublishedSpeaker[locale]
-                                      return locale === "zh" ? (speaker.name_zh ?? speaker.name) : speaker.name
-                                    })()
-                                  : adminT.noPublishedSpeaker[locale]}
-                              </SelectValue>
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="unassigned">{adminT.noPublishedSpeaker[locale]}</SelectItem>
-                              {publishedSpeakers.map((speaker) => (
-                                <SelectItem key={speaker.id} value={speaker.id}>
-                                  {locale === "zh" ? (speaker.name_zh ?? speaker.name) : speaker.name}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                          {!mock && (session.speaker_id || session.publication_status === "published") && (
-                            <PublicationActions
-                              id={session.id}
-                              locale={locale}
-                              kind="session"
-                              status={session.publication_status ?? "draft"}
-                              publishDisabled={!session.speaker_id || (session.status !== "approved" && session.status !== "confirmed")}
-                              hasPendingChanges={session.publication_status === "published" && Boolean(session.published_at && (session.updated_at ?? session.created_at) > session.published_at)}
-                              onCompleted={loadSessions}
-                            />
-                          )}
-                          {!session.speaker_id && (
-                            <span className="text-sm text-muted-foreground">{adminT.publishRequiresSpeaker[locale]}</span>
-                          )}
-                        </div>
-                      </div>
-                    )}
                   </div>
 
-                  <div className="flex max-w-full flex-wrap items-center gap-2 lg:shrink-0">
+                  <div className="flex max-w-full flex-wrap items-center gap-2 lg:max-w-sm lg:shrink-0">
+                    {!mock && (session.status === "approved" || session.status === "confirmed" || session.publication_status === "published") && <PublicationActions
+                      id={session.id} locale={locale} kind="session" status={session.publication_status ?? "draft"}
+                      publishDisabled={session.primary_speaker?.publication_status !== "published" || (session.status !== "approved" && session.status !== "confirmed")}
+                      hasPendingChanges={hasPendingChanges}
+                      onCompleted={loadSessions}
+                    />}
+                    {!mock && (session.status === "approved" || session.status === "confirmed") && session.primary_speaker?.publication_status !== "published" && <Link className="text-xs text-muted-foreground underline underline-offset-4" href="/admin/speakers">{locale === "zh" ? "在讲者页面发布主讲者后，即可发布议题。" : "Publish the primary speaker in Speakers to publish this session."}</Link>}
                     {session.status === "approved" && <Button size="sm" variant="outline" disabled={reviewBusy} onClick={() => updateStatus(session.id, "confirmed")}><CheckCircle className="size-4" />{locale === "zh" ? "确认讲者出席" : "Confirm speaker attendance"}</Button>}
                     {(session.status === "pending" || session.status === "waitlisted") && (
                       <>

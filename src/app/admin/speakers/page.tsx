@@ -209,12 +209,9 @@ export default function AdminSpeakersPage() {
         const query = editing
           ? supabase.from("speakers").update(payload).eq("id", editing.id).select("*").single()
           : supabase.from("speakers").insert(payload).select("*").single()
-        const { data, error } = await query
+        const { error } = await query
         if (error) throw error
-        const saved = data as AdminSpeaker
-        setSpeakers((current) => editing
-          ? current.map((speaker) => speaker.id === saved.id ? { ...saved, sessions: speaker.sessions } : speaker)
-          : [...current, saved])
+        await loadSpeakers()
       }
 
       toast.success(locale === "zh" ? "讲者资料已保存" : "Speaker saved")
@@ -253,7 +250,7 @@ export default function AdminSpeakersPage() {
             const links = speaker.sessions ?? []
             const primary = links.some(link => link.role === "primary")
             const coSpeaker = links.some(link => link.role === "co")
-            const guest = links.some(link => link.guest)
+            const guest = !speaker.registered && links.some(link => link.guest)
             const hasPendingChanges = speaker.publication_status === "published" &&
               speaker.published_at !== null && speaker.updated_at > speaker.published_at
             return (
@@ -276,6 +273,7 @@ export default function AdminSpeakersPage() {
                       {primary && <Badge className="bg-blue-100 text-blue-900 dark:bg-blue-950 dark:text-blue-200">{locale === "zh" ? "主讲者" : "Primary speaker"}</Badge>}
                       {coSpeaker && <Badge className="bg-purple-100 text-purple-900 dark:bg-purple-950 dark:text-purple-200">{locale === "zh" ? "共同讲者" : "Co-speaker"}</Badge>}
                       {guest && <Badge className="bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200">{locale === "zh" ? "访客讲者" : "Guest speaker"}</Badge>}
+                      {speaker.registered && <Badge className="bg-green-100 text-green-900 dark:bg-green-950 dark:text-green-200">{locale === "zh" ? "注册讲者（邮箱已验证）" : "Registered speaker (verified email)"}</Badge>}
                       {speaker.source !== "cfp" && <Badge variant="outline">{locale === "zh" ? "管理员维护" : "Manually managed"}</Badge>}
                     </div>
                     <p className="mt-1 text-sm text-muted-foreground">
@@ -291,6 +289,18 @@ export default function AdminSpeakersPage() {
                     </ul>}
                     {!links.length && <p className="mt-2 text-xs text-muted-foreground">{locale === "zh" ? "暂无关联议题" : "No associated sessions"}</p>}
                     <p className="mt-1 text-xs text-muted-foreground">{locale === "zh" ? "排序" : "Order"}: {speaker.sort_order}</p>
+                    {!!speaker.otherRecords?.length && <details className="mt-3 text-sm">
+                      <summary className="cursor-pointer text-muted-foreground">{locale === "zh" ? "其他讲者记录" : "Other speaker records"} ({speaker.otherRecords.length})</summary>
+                      <p className="my-2 text-xs text-muted-foreground">{locale === "zh" ? "已按验证邮箱归为同一讲者。现有资料和官网发布状态保持不变，可在此管理。" : "Grouped by verified email. Existing profiles and website publication are preserved and can be managed here."}</p>
+                      {speaker.otherRecords.map(record => <div key={record.id} className="mt-2 flex flex-wrap items-center gap-2 rounded border p-2">
+                        <span>{record.name}</span>
+                        <PublicationBadge status={record.publication_status} publishedAt={record.published_at} updatedAt={record.updated_at} locale={locale} unpublishedLabel={locale === "zh" ? "未发布" : "Not published"} />
+                        <Button variant="outline" size="sm" onClick={() => openEditor(record)}><Pencil />{locale === "zh" ? "编辑" : "Edit"}</Button>
+                        {!mockMode && <PublicationActions id={record.id} kind="speaker" locale={locale} status={record.publication_status}
+                          hasPendingChanges={record.publication_status === "published" && record.published_at !== null && record.updated_at > record.published_at}
+                          onCompleted={loadSpeakers} />}
+                      </div>)}
+                    </details>}
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <Button variant="outline" size="sm" onClick={() => openEditor(speaker)}><Pencil />{locale === "zh" ? "编辑" : "Edit"}</Button>

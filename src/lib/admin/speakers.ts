@@ -4,13 +4,15 @@ import type { Speaker, ProposalReviewStatus } from "../db/schema.ts"
 export type SpeakerSession = {
   id: string; title: string; status: ProposalReviewStatus; role: "primary" | "co"; guest: boolean; email: string | null
 }
-export type AdminSpeaker = Speaker & { source?: "manual" | "cfp"; sessions?: SpeakerSession[] }
+export type AdminSpeaker = Speaker & {
+  source?: "manual" | "cfp"; sessions?: SpeakerSession[]; registered?: boolean; otherRecords?: AdminSpeaker[]
+}
 type Association = {
   speaker_id: string; session_id: string; position: number; role: "primary" | "co"; contact_email: string | null
   session: { id: string; title: string; status: ProposalReviewStatus; user_id: string | null; withdrawn_at: string | null }
 }
 
-export async function loadAdminSpeakers(client: Pick<SupabaseClient, "from">): Promise<AdminSpeaker[]> {
+export async function loadAdminSpeakers(client: Pick<SupabaseClient, "from" | "rpc">): Promise<AdminSpeaker[]> {
   async function speakers() {
     const rows: AdminSpeaker[] = []
     let cursor: string | undefined
@@ -46,6 +48,15 @@ export async function loadAdminSpeakers(client: Pick<SupabaseClient, "from">): P
     }
   }
   const [rows, links] = await Promise.all([speakers(), associations()])
+  const accounts = new Map<string, string>()
+  for (let offset = 0; offset < rows.length; offset += 500) {
+    const { data, error } = await client.rpc("admin_speaker_accounts", { p_speaker_ids: rows.slice(offset, offset + 500).map(row => row.id) })
+    if (error) throw error
+    if (!data) throw new Error("speaker_accounts_load_failed")
+    for (const item of data as { speaker_id: string; registered_profile_id: string | null }[]) {
+      if (item.registered_profile_id) accounts.set(item.speaker_id, item.registered_profile_id)
+    }
+  }
   const bySpeaker = new Map<string, SpeakerSession[]>()
   for (const link of links) {
     if (!link.session || link.session.withdrawn_at) continue
@@ -53,6 +64,22 @@ export async function loadAdminSpeakers(client: Pick<SupabaseClient, "from">): P
     if (!list.some(item => item.id === link.session.id && item.role === link.role)) list.push({ id: link.session.id, title: link.session.title, status: link.session.status, role: link.role, guest: !link.session.user_id, email: link.contact_email })
     bySpeaker.set(link.speaker_id, list)
   }
-  return rows.map(row => ({ ...row, sessions: bySpeaker.get(row.id) ?? [] }))
-    .filter(row => row.source !== "cfp" || row.publication_status === "published" || row.sessions.length > 0)
+  const groups = new Map<string, AdminSpeaker[]>()
+  for (const row of rows) {
+    const account = accounts.get(row.id)
+    const key = account ? `account:${account}` : `speaker:${row.id}`
+    const group = groups.get(key) ?? []
+    group.push({ ...row, registered: !!account, sessions: bySpeaker.get(row.id) ?? [] })
+    groups.set(key, group)
+  }
+  return [...groups.values()].flatMap(group => {
+    if (!group.some(row => row.source !== "cfp" || row.publication_status === "published" || row.sessions!.length)) return []
+    // The account profile is authoritative; guest details never overwrite it.
+    group.sort((a, b) => Number(!!b.profile_id) - Number(!!a.profile_id)
+      || Number(b.publication_status === "published") - Number(a.publication_status === "published")
+      || a.id.localeCompare(b.id))
+    const [canonical, ...otherRecords] = group
+    const sessions = [...new Map(group.flatMap(row => row.sessions!).map(link => [`${link.id}:${link.role}`, link])).values()]
+    return [{ ...canonical, sessions, otherRecords }]
+  })
 }

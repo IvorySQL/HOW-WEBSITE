@@ -88,3 +88,22 @@ test("failed account email lookup is reported instead of silently showing missin
   })
   await assert.rejects(loadAdminProposals(client), /proposal_email_load_failed/)
 })
+
+test("session publication uses the CFP primary speaker rather than a legacy assignment or co-speaker", async () => {
+  let reads = 0
+  const primary = { id: "actual-primary", name: "Submitter", publication_status: "draft" }
+  const client = createClient("https://db.example.test", "test-key", {
+    auth: { autoRefreshToken: false, persistSession: false },
+    global: { fetch: async input => {
+      assert.ok(new URL(input).searchParams.get("select").includes("cfp_session_speakers"))
+      return Response.json(reads++ === 0 ? [{ ...guest, speaker_id: "legacy-selection", cfp_session_speakers: [
+        { position: 1, speaker: { id: "co", name: "Co-speaker", publication_status: "published" } },
+        { position: 0, speaker: primary },
+      ] }] : [])
+    } },
+  })
+  const [proposal] = await loadAdminProposals(client)
+  assert.deepEqual(proposal.primary_speaker, primary)
+  assert.equal(proposal.primary_speaker.publication_status, "draft")
+  assert.equal(proposal.cfp_session_speakers, undefined)
+})
