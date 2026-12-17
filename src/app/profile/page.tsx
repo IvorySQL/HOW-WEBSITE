@@ -1,5 +1,6 @@
 "use client"
 
+import { PendingProposalActions } from "@/components/cfp/pending-proposal-actions"
 import { useLocale } from "@/lib/i18n/provider"
 import { useRegistrationHref } from "@/lib/registration/link-provider"
 
@@ -392,10 +393,13 @@ export default function ProfilePage() {
                           <div className="flex items-start justify-between gap-3">
                             <div className="min-w-0">
                               <div className="flex items-center gap-2 mb-1">
-                                {statusBadge(s.status, locale)}
+                                {s.withdrawn_at ? <Badge variant="outline">{locale === "zh" ? "已撤回" : "Withdrawn"}</Badge> : statusBadge(s.status, locale)}
                                 <span className="text-xs text-muted-foreground">{s.duration}min · {s.type}</span>
                               </div>
                               <h4 className="text-sm font-medium text-white">{s.title}</h4>
+                              {user && <PendingProposalActions key={`${user.id}:${s.id}`} proposal={s} ownerId={user.id} locale={locale} onSaved={saved => {
+                                if (identity.current.userId === user.id) setSessions(current => current.map(row => row.id === saved.id ? saved : row))
+                              }} />}
                               {s.status === "approved" && <div className="mt-3 space-y-2">
                                 <p className="text-xs text-muted-foreground">{locale === "zh" ? "提案已录取，请确认你将出席并进行演讲。" : "Your proposal is accepted. Please confirm you will attend and deliver this session."}</p>
                                 <Button size="sm" disabled={busy} onClick={() => confirmAttendance(s.id)}>{locale === "zh" ? "确认出席并演讲" : "Confirm attendance and presentation"}</Button>

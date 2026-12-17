@@ -7,6 +7,7 @@ import { useLocale } from "@/lib/i18n/provider"
 import { startTransition, useState, useEffect, useRef } from "react"
 import Link from "next/link"
 import Image from "next/image"
+import { PendingProposalActions } from "@/components/cfp/pending-proposal-actions"
 import { createClient } from "@/lib/supabase/client"
 import { AccountRequestError, prepareAccountRequest } from "@/lib/auth/prepare-account-request"
 import { watchAuthUser } from "@/lib/auth/watch-auth-user"
@@ -142,7 +143,8 @@ export default function CFPPage() {
           setPhotoUrl(p?.avatar_url && ownedProposalPhoto(p.avatar_url, result.user.id) ? p.avatar_url : null)
         }
         draftOwner.current = result.user?.id || null
-        const saved = readReceipt(draftOwner.current)
+        let saved = readReceipt(draftOwner.current)
+        if (saved && result.sessions.some(row => row.id === saved?.id && row.withdrawn_at)) { writeReceipt(null); saved = null; setReceipt(null); completed.current = false }
         if (saved && !completed.current) {
           completed.current = true
           setReceipt(saved)
@@ -509,7 +511,7 @@ export default function CFPPage() {
                     <div className="flex items-start justify-between gap-4">
                       <div className="min-w-0">
                         <div className="flex items-center gap-2 flex-wrap mb-2">
-                          {statusBadge(session.status, locale)}
+                          {session.withdrawn_at ? <Badge variant="outline">{zh ? "已撤回" : "Withdrawn"}</Badge> : statusBadge(session.status, locale)}
                           <Badge variant="outline" className="text-zinc-400 border-zinc-700">
                             {session.duration} {zh ? "分钟" : "min"} · {cfp[session.type][locale]}
                             {session.proposal_details && (session.proposal_details.language === "zh" ? " · 中文" : " · English")}
@@ -520,6 +522,11 @@ export default function CFPPage() {
                           <p className="text-sm text-muted-foreground mb-2">{session.title_zh}</p>
                         )}
                         <p className="text-sm text-zinc-400 line-clamp-2">{session.abstract}</p>
+                        {data?.user && <PendingProposalActions key={`${data.user.id}:${session.id}`} proposal={session} ownerId={data.user.id} locale={locale} onSaved={saved => {
+                          if (draftOwner.current !== data.user?.id) return
+                          setData(current => current ? { ...current, sessions: current.sessions.map(row => row.id === saved.id ? saved : row) } : current)
+                          if (saved.withdrawn_at && receipt?.id === saved.id) { writeReceipt(null); setReceipt(null); completed.current = false }
+                        }} />}
                         {session.admin_feedback && (
                           <div className="mt-3 p-3 bg-zinc-800/50 rounded-lg border border-zinc-700">
                             <p className="text-xs text-muted-foreground mb-1">{cfp.pending[locale] === "Pending Review" ? "Admin Feedback" : "管理员反馈"}:</p>

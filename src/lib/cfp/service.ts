@@ -5,7 +5,7 @@ import type { CFPPolicy, CFPType } from "./settings.ts"
 import type { ProposalReviewStatus } from "../db/schema.ts"
 import { isGuestPhoto, maxGuestPhotoTextLength } from "./guest-photo.ts"
 
-export type CFPErrorCode = "login_required" | "email_not_verified" | "invalid_input" | "load_failed" | "operation_failed" | "request_conflict" | "account_changed" | "cfp_closed" | "cfp_options_changed" | "guest_rate_limit"
+export type CFPErrorCode = "login_required" | "email_not_verified" | "invalid_input" | "load_failed" | "operation_failed" | "request_conflict" | "account_changed" | "cfp_closed" | "cfp_options_changed" | "guest_rate_limit" | "proposal_changed"
 export class CFPError extends Error {
   code: CFPErrorCode
   constructor(code: CFPErrorCode) { super(code); this.name = "CFPError"; this.code = code }
@@ -77,11 +77,49 @@ export type Proposal = {
   duration: number; type: CFPType
   proposal_details?: ProposalDetails | null
   status: ProposalReviewStatus; admin_feedback: string | null; created_at: string
+  updated_at: string; withdrawn_at: string | null
 }
 export type CFPData = { user: User | null; sessions: Proposal[]; policy: CFPPolicy | null; speaker?: {
   full_name: string; company: string | null; position: string | null; bio: string | null; bio_zh: string | null; avatar_url: string | null
 } | null }
-const columns = "id,user_id,title,title_zh,abstract,abstract_zh,duration,type,status,admin_feedback,created_at,proposal_details"
+export const proposalColumns = "id,user_id,title,title_zh,abstract,abstract_zh,duration,type,status,admin_feedback,created_at,updated_at,withdrawn_at,proposal_details"
+const columns = proposalColumns
+
+const managementSchema = z.object({ id: z.uuid(), expectedUserId: z.uuid(), expectedUpdatedAt: z.string().min(1).max(64) })
+const editSchema = managementSchema.extend({
+  title: proposalFields.title, abstract: proposalFields.abstract,
+  titleZh: z.string().trim().max(200), abstractZh: z.string().trim().max(10000),
+  type: proposalFields.type, duration: proposalFields.duration, outline: z.string().trim().max(6000),
+}).strict()
+
+export async function managePendingProposal(client: SupabaseClient, input: unknown, withdraw = false): Promise<Proposal> {
+  const parsed = (withdraw ? managementSchema.strict() : editSchema).safeParse(input)
+  if (!parsed.success) throw new CFPError("invalid_input")
+  const values = parsed.data
+  const auth = await client.auth.getUser()
+  if (auth.error || !auth.data.user) throw new CFPError("login_required")
+  if (auth.data.user.id !== values.expectedUserId) throw new CFPError("account_changed")
+  const current = await client.from("sessions").select(columns).eq("id", values.id).eq("user_id", values.expectedUserId).maybeSingle()
+  if (current.error) throw new CFPError("operation_failed")
+  const row = current.data as Proposal | null
+  if (withdraw && row?.withdrawn_at) return row
+  if (!row || row.status !== "pending" || row.withdrawn_at || row.updated_at !== values.expectedUpdatedAt) throw new CFPError("proposal_changed")
+  let patch: Record<string, unknown>
+  if (withdraw) patch = { withdrawn_at: new Date().toISOString() }
+  else {
+    const edit = editSchema.parse(input)
+    if (!cfpDurationOptions[edit.type].includes(edit.duration) && !(row.proposal_details == null && edit.type === row.type && edit.duration === row.duration)) throw new CFPError("invalid_input")
+    patch = { title: edit.title, abstract: edit.abstract, title_zh: edit.titleZh || null, abstract_zh: edit.abstractZh || null,
+      type: edit.type, duration: edit.duration,
+      ...(row.proposal_details ? { proposal_details: { ...row.proposal_details, outline: edit.outline } } : {}),
+    }
+  }
+  const saved = await client.from("sessions").update(patch).eq("id", values.id).eq("user_id", values.expectedUserId)
+    .eq("status", "pending").is("withdrawn_at", null).eq("updated_at", values.expectedUpdatedAt).select(columns).maybeSingle()
+  if (!saved.error && saved.data?.id === values.id) return saved.data as Proposal
+  if (saved.error && saved.error.message !== "cfp_not_editable") throw new CFPError("operation_failed")
+  throw new CFPError("proposal_changed")
+}
 
 async function readPolicy(client: SupabaseClient): Promise<CFPPolicy> {
   const result = await client.from("site_settings_releases").select("payload").eq("is_current", true).maybeSingle()

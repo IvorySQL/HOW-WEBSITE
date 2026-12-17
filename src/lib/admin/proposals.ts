@@ -22,7 +22,7 @@ export async function loadAdminProposals(client: Pick<SupabaseClient, "from" | "
   let cursor: Pick<AdminProposal, "created_at" | "id"> | undefined
   while (true) {
     let query = client.from("sessions")
-      .select("*, profiles!sessions_user_id_fkey(full_name, company)")
+      .select("*, profiles!sessions_user_id_fkey(full_name, company)").is("withdrawn_at", null)
       .order("created_at", { ascending: false }).order("id").limit(1000)
     if (boundary) query = query.lte("created_at", boundary)
     if (cursor) query = query.or(`created_at.lt.${cursor.created_at},and(created_at.eq.${cursor.created_at},id.gt.${cursor.id})`)

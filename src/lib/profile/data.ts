@@ -1,5 +1,6 @@
+import { proposalColumns, type Proposal } from "../cfp/service.ts"
 import type { SupabaseClient } from "@supabase/supabase-js"
-import type { Profile, Session, Registration } from "../db/schema"
+import type { Profile, Registration } from "../db/schema"
 import type { RegistrationRecord } from "../admin/data"
 
 type Client = Pick<SupabaseClient, "from">
@@ -15,13 +16,13 @@ export async function confirmOwnSession(client: Pick<SupabaseClient, "from" | "a
   if (!existing.error && existing.data?.id === sessionId && existing.data.status === "confirmed") return existing.data as { id: string; status: "confirmed" }
   throw new Error("confirmation_failed")
 }
-export type ProfileSession = Pick<Session, "id" | "title" | "duration" | "type" | "status" | "admin_feedback" | "created_at">
+export type ProfileSession = Proposal
 export type ProfileFields = Partial<Pick<Profile, "full_name" | "company" | "position" | "bio" | "bio_zh" | "phone" | "wechat" | "avatar_url">>
 
 export async function loadProfileData(client: Client, userId: string): Promise<{ profile: Profile; sessions: ProfileSession[]; registrations: RegistrationRecord[] }> {
   const [profile, sessions, registrations] = await Promise.all([
     client.from("profiles").select("*").eq("id", userId).single(),
-    client.from("sessions").select("id, title, duration, type, status, admin_feedback, created_at").eq("user_id", userId).order("created_at", { ascending: false }),
+    client.from("sessions").select(proposalColumns).eq("user_id", userId).order("created_at", { ascending: false }),
     client.from("registrations").select("*, ticket_types(name, name_zh)").eq("user_id", userId).order("created_at", { ascending: false }),
   ])
   for (const result of [profile, sessions, registrations]) {

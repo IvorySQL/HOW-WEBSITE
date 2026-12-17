@@ -44,6 +44,7 @@ test("admin proposal reads follow a stable cursor past the row limit", async () 
     auth: { autoRefreshToken: false, persistSession: false },
     global: { fetch: async input => {
       const { searchParams } = new URL(input)
+      assert.equal(searchParams.get("withdrawn_at"), "is.null")
       assert.equal(searchParams.get("limit"), "1000")
       assert.equal(searchParams.get("order"), "created_at.desc,id.asc")
       if (calls === 1) assert.ok(searchParams.get("or")?.includes("id.gt.0999"))

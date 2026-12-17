@@ -8,10 +8,10 @@ export type DashboardStats = { totalSessions: number; pending: number; approved:
 
 export async function loadDashboardStats(client: Client): Promise<DashboardStats> {
   const results = await Promise.all([
-    client.from("sessions").select("*", { count: "exact", head: true }),
-    client.from("sessions").select("*", { count: "exact", head: true }).eq("status", "pending"),
-    client.from("sessions").select("*", { count: "exact", head: true }).in("status", ["approved", "confirmed"]),
-    client.from("sessions").select("*", { count: "exact", head: true }).eq("status", "rejected"),
+    client.from("sessions").select("*", { count: "exact", head: true }).is("withdrawn_at", null),
+    client.from("sessions").select("*", { count: "exact", head: true }).is("withdrawn_at", null).eq("status", "pending"),
+    client.from("sessions").select("*", { count: "exact", head: true }).is("withdrawn_at", null).in("status", ["approved", "confirmed"]),
+    client.from("sessions").select("*", { count: "exact", head: true }).is("withdrawn_at", null).eq("status", "rejected"),
     client.from("speakers").select("*", { count: "exact", head: true }),
     client.from("agenda_slots").select("*", { count: "exact", head: true }),
   ])
