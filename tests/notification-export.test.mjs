@@ -29,3 +29,9 @@ test("email-only exports omit unrelated personal details and skip missing addres
   assert.equal(general.count,1)
   assert.doesNotMatch(general.csv,/议题标题|also private/)
 })
+
+test("confirmed talks retain their commitment status in exports", () => {
+  const row = { name: "Speaker", email: "speaker@example.test", proposal_title: "Talk", proposal_status: "confirmed", proposal_type: "talk", proposal_duration: 30 }
+  assert.match(notificationCsv([row], "result", false).csv, /Confirmed/)
+  assert.match(notificationCsv([row], "result", true).csv, /已确认出席/)
+})

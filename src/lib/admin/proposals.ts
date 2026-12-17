@@ -12,9 +12,10 @@ export type AdminProposal = {
   profiles?: { full_name: string; company: string | null } | null
   proposal_details?: ProposalDetails | null
   guest_email?: string | null
+  account_email?: string | null
 }
 
-export async function loadAdminProposals(client: Pick<SupabaseClient, "from">): Promise<AdminProposal[]> {
+export async function loadAdminProposals(client: Pick<SupabaseClient, "from" | "rpc">): Promise<AdminProposal[]> {
   const rows: AdminProposal[] = []
   const seen = new Set<string>()
   let boundary: string | undefined
@@ -32,11 +33,21 @@ export async function loadAdminProposals(client: Pick<SupabaseClient, "from">): 
 
     // Preserve PostgreSQL timestamp precision when advancing the cursor.
     const page = data as unknown as AdminProposal[]
+    const owners = [...new Set(page.flatMap(row => row.user_id ? [row.user_id] : []))]
+    const emails = new Map<string, string | null>()
+    if (owners.length) {
+      const result = await client.rpc("admin_proposal_account_emails", { p_user_ids: owners })
+      if (result.error || !Array.isArray(result.data)) throw new Error("proposal_email_load_failed")
+      for (const account of result.data) {
+        if (typeof account.user_id !== "string" || (account.email !== null && typeof account.email !== "string")) throw new Error("proposal_email_load_failed")
+        emails.set(account.user_id, account.email)
+      }
+    }
     boundary ??= page[0].created_at
     for (const row of page) {
       if (!row.id || !row.created_at || seen.has(row.id)) throw new Error("proposal_pagination_failed")
       seen.add(row.id)
-      rows.push(row)
+      rows.push({ ...row, account_email: row.user_id ? emails.get(row.user_id) ?? null : null })
     }
     cursor = page[page.length - 1]
   }

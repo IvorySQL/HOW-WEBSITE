@@ -55,7 +55,8 @@ const mockSessions: AdminProposal[] = [
 
 function statusBadge(status: string, locale: "en" | "zh") {
   switch (status) {
-    case "pending": return <Badge variant="secondary">{cfpT.pending[locale]}</Badge>
+    case "confirmed": return <Badge className="border-cyan-300 bg-cyan-100 text-cyan-900 dark:border-cyan-700 dark:bg-cyan-950 dark:text-cyan-200">{cfpT.confirmed[locale]}</Badge>
+    case "pending": return <Badge variant="outline" className="border-blue-300 bg-blue-100 text-blue-900 dark:border-blue-700 dark:bg-blue-950 dark:text-blue-200">{cfpT.pending[locale]}</Badge>
     case "approved": return <Badge className="border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">{cfpT.approved[locale]}</Badge>
     case "waitlisted": return <Badge className="border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">{cfpT.waitlisted[locale]}</Badge>
     case "rejected": return <Badge variant="destructive">{cfpT.rejected[locale]}</Badge>
@@ -130,7 +131,7 @@ export default function AdminSessionsPage() {
         ...s,
         status,
         admin_feedback: feedbackText ?? s.admin_feedback,
-        ...(status === "approved" ? {} : { speaker_id: null, publication_status: "draft", published_at: null }),
+        ...((status === "approved" || status === "confirmed") ? {} : { speaker_id: null, publication_status: "draft", published_at: null }),
       } : s))
       toast.success(success)
       return
@@ -139,13 +140,13 @@ export default function AdminSessionsPage() {
     setReviewBusy(true)
     try {
       const supabase = createClient()
-      if (status !== "approved" && current.publication_status === "published") {
+      if (status !== "approved" && status !== "confirmed" && current.publication_status === "published") {
         const result = await unpublishSession(id)
         if (!result.ok) throw new Error(result.message)
       }
       const update: Record<string, string | null> = { status }
       if (feedbackText !== undefined) update.admin_feedback = feedbackText
-      if (status !== "approved") update.speaker_id = null
+      if (status !== "approved" && status !== "confirmed") update.speaker_id = null
       const { data, error } = await supabase.from("sessions").update(update).eq("id", id).eq("status", current.status).select("id").maybeSingle()
       if (error || !data) throw error || new Error("review_status_changed")
       toast.success(success)
@@ -192,7 +193,7 @@ export default function AdminSessionsPage() {
   const filtered = sessions.filter((s) => {
     const statusMatch = filter === "all" || s.status === filter
     const q = search.toLowerCase()
-    const searchMatch = !q || [s.title,s.title_zh,s.proposal_details?.full_name,s.profiles?.full_name,s.guest_email,s.id].some(value => value?.toLowerCase().includes(q))
+    const searchMatch = !q || [s.title,s.title_zh,s.proposal_details?.full_name,s.profiles?.full_name,s.guest_email,s.account_email,s.id].some(value => value?.toLowerCase().includes(q))
     return statusMatch && searchMatch
   })
   const guests = filtered.filter(session => session.guest_email)
@@ -237,6 +238,7 @@ export default function AdminSessionsPage() {
             <SelectItem value="all">{adminT.all[locale]}</SelectItem>
             <SelectItem value="pending">{cfpT.pending[locale]}</SelectItem>
             <SelectItem value="approved">{cfpT.approved[locale]}</SelectItem>
+            <SelectItem value="confirmed">{cfpT.confirmed[locale]}</SelectItem>
             <SelectItem value="waitlisted">{cfpT.waitlisted[locale]}</SelectItem>
             <SelectItem value="rejected">{cfpT.rejected[locale]}</SelectItem>
           </SelectContent>
@@ -281,6 +283,7 @@ export default function AdminSessionsPage() {
                     <div className="flex items-center gap-2 flex-wrap mb-2">
                       {statusBadge(session.status, locale)}
                       <PublicationBadge
+                        unpublishedLabel={locale === "zh" ? "未发布" : "Not published"}
                         status={session.publication_status ?? "draft"}
                         publishedAt={session.published_at ?? null}
                         updatedAt={session.updated_at ?? session.created_at}
@@ -288,7 +291,7 @@ export default function AdminSessionsPage() {
                       />
                       <Badge variant="outline">{session.duration} {locale === "zh" ? "分钟" : "min"} · {kindLabel}</Badge>
                       {details && <Badge variant="outline">{details.language === "zh" ? "中文" : "English"}</Badge>}
-                      {isGuestSubmission && <Badge variant="outline">{locale === "zh" ? "访客投稿" : "Guest proposal"}</Badge>}
+                      {isGuestSubmission && <Badge variant="outline" className="border-amber-300 bg-amber-100 text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200">{locale === "zh" ? "访客投稿" : "Guest proposal"}</Badge>}
                     </div>
                     <h3 className="break-words font-medium text-lg mb-1">{session.title}</h3>
                     {session.title_zh && <p className="text-sm text-muted-foreground mb-2">{session.title_zh}</p>}
@@ -297,6 +300,9 @@ export default function AdminSessionsPage() {
                     {isGuestSubmission && <p className="break-words text-xs text-muted-foreground">
                       {locale === "zh" ? "未登录投稿的联系邮箱（未验证）：" : "Guest submission contact email (unverified): "}{session.guest_email}
                     </p>}
+                    {session.user_id && session.account_email && <p className="break-words text-xs text-muted-foreground">
+                      {locale === "zh" ? "联系邮箱：" : "Contact email: "}{session.account_email}
+                    </p>}
                     {session.admin_feedback && (
                       <div className="mt-3 p-3 bg-zinc-800/50 rounded-lg border border-zinc-700">
                         <p className="text-xs text-muted-foreground mb-1">{adminT.adminFeedback[locale]}:</p>
@@ -304,7 +310,7 @@ export default function AdminSessionsPage() {
                       </div>
                     )}
 
-                    {(session.status === "approved" || session.publication_status === "published") && (
+                    {(session.status === "approved" || session.status === "confirmed" || session.publication_status === "published") && (
                       <div className="mt-4 border-t border-zinc-800 pt-4">
                         <p className="mb-3 text-xs font-medium uppercase text-muted-foreground">
                           {adminT.websitePublication[locale]}
@@ -337,7 +343,7 @@ export default function AdminSessionsPage() {
                               locale={locale}
                               kind="session"
                               status={session.publication_status ?? "draft"}
-                              publishDisabled={!session.speaker_id || session.status !== "approved"}
+                              publishDisabled={!session.speaker_id || (session.status !== "approved" && session.status !== "confirmed")}
                               hasPendingChanges={session.publication_status === "published" && Boolean(session.published_at && (session.updated_at ?? session.created_at) > session.published_at)}
                               onCompleted={loadSessions}
                             />
@@ -351,6 +357,7 @@ export default function AdminSessionsPage() {
                   </div>
 
                   <div className="flex max-w-full flex-wrap items-center gap-2 lg:shrink-0">
+                    {session.status === "approved" && <Button size="sm" variant="outline" disabled={reviewBusy} onClick={() => updateStatus(session.id, "confirmed")}><CheckCircle className="size-4" />{locale === "zh" ? "确认讲者出席" : "Confirm speaker attendance"}</Button>}
                     {(session.status === "pending" || session.status === "waitlisted") && (
                       <>
                         <Button size="sm" variant="outline" disabled={reviewBusy} onClick={() => updateStatus(session.id, "approved")}>
@@ -379,7 +386,7 @@ export default function AdminSessionsPage() {
                       <DialogTrigger render={<Button size="sm" variant="outline" className="border-zinc-700 text-zinc-400 hover:text-white" />} onClick={() => setFeedback(session.admin_feedback || "")}>
                           <Eye className="h-4 w-4 mr-1" /> {adminT.detail[locale]}
                       </DialogTrigger>
-                      <DialogContent className="max-h-[90dvh] max-w-lg overflow-y-auto">
+                      <DialogContent className="max-h-[90dvh] w-[calc(100%-2rem)] overflow-y-auto sm:max-w-3xl">
                         <DialogHeader><DialogTitle className="break-words">{session.title}</DialogTitle></DialogHeader>
                         <div className="space-y-4">
                           <div><Label>{adminT.speaker[locale]}</Label><p className="break-words text-sm">{speakerLine}</p></div>
@@ -394,10 +401,10 @@ export default function AdminSessionsPage() {
                             <Badge variant="outline">{kindLabel}</Badge>
                             {statusBadge(session.status, locale)}
                           </div>
-                          {(session.status === "approved" || session.status === "rejected") && (
+                          {(session.status === "approved" || session.status === "confirmed" || session.status === "rejected") && (
                             <div className="flex flex-wrap items-center gap-2">
-                              <Button size="sm" variant="outline" disabled={reviewBusy} onClick={() => updateStatus(session.id, session.status === "approved" ? "rejected" : "approved")}>
-                                {session.status === "approved" ? (locale === "zh" ? "改为未录取" : "Move to declined") : (locale === "zh" ? "改为已录取" : "Move to accepted")}
+                              <Button size="sm" variant="outline" disabled={reviewBusy} onClick={() => updateStatus(session.id, session.status !== "rejected" ? "rejected" : "approved")}>
+                                {session.status !== "rejected" ? (locale === "zh" ? "改为未录取" : "Move to declined") : (locale === "zh" ? "改为已录取" : "Move to accepted")}
                               </Button>
                               <Button size="sm" variant="outline" disabled={reviewBusy || session.publication_status === "published"} onClick={() => updateStatus(session.id, "waitlisted")}>
                                 <Clock className="size-4" />{locale === "zh" ? "移至候补" : "Move to waitlist"}

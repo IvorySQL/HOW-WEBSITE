@@ -7,9 +7,10 @@ type PublicationBadgeProps = {
   updatedAt: string
   locale: Locale
   hasPendingChanges?: boolean
+  unpublishedLabel?: string
 }
 
-export function PublicationBadge({ status, publishedAt, updatedAt, locale, hasPendingChanges: pendingChanges }: PublicationBadgeProps) {
+export function PublicationBadge({ status, publishedAt, updatedAt, locale, hasPendingChanges: pendingChanges, unpublishedLabel }: PublicationBadgeProps) {
   const hasPendingChanges = pendingChanges ?? (status === "published" && publishedAt !== null && updatedAt > publishedAt)
 
   if (hasPendingChanges) {
@@ -22,15 +23,15 @@ export function PublicationBadge({ status, publishedAt, updatedAt, locale, hasPe
 
   if (status === "published") {
     return (
-      <Badge variant="outline" className="border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">
+      <Badge variant="outline" className="border-emerald-300 bg-emerald-100 text-emerald-900 dark:border-emerald-700 dark:bg-emerald-950 dark:text-emerald-200">
         {locale === "zh" ? "已发布" : "Published"}
       </Badge>
     )
   }
 
   return (
-    <Badge variant="outline" className="border-zinc-400/40 bg-zinc-500/10 text-zinc-600 dark:text-zinc-300">
-      {locale === "zh" ? "草稿" : "Draft"}
+    <Badge variant="outline" className="border-violet-300 bg-violet-100 text-violet-900 dark:border-violet-700 dark:bg-violet-950 dark:text-violet-200">
+      {unpublishedLabel ?? (locale === "zh" ? "草稿" : "Draft")}
     </Badge>
   )
 }

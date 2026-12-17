@@ -41,6 +41,13 @@ test("CFP validates blank Unicode text, length, duration and untrusted ownership
   }
 })
 
+test("CFP refuses to initialize editable profile details when the profile cannot be loaded", async () => {
+  const { loadCFPData } = await cfp()
+  for (const response of [json(null), json({ message: "unavailable" }, 503)]) {
+    await assert.rejects(loadCFPData(client(url => new URL(url).pathname.endsWith("profiles") ? response : json([]))), e => e.code === "load_failed")
+  }
+})
+
 test("CFP derives confirmed owner from Auth and requires the inserted row", async () => {
   const { submitProposal } = await cfp()
   let writes = 0

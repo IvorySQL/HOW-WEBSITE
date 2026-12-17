@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js"
 import type { ProposalDecision } from "./db/schema.ts"
 import { cfp as reviewLabels } from "./i18n/translations.ts"
 
-export const proposalDecisions = ["approved","waitlisted","rejected"] as const satisfies readonly ProposalDecision[]
+export const proposalDecisions = ["approved","confirmed","waitlisted","rejected"] as const satisfies readonly ProposalDecision[]
 export const audiences = ["all","not_registered","registered",...proposalDecisions,"manual"] as const
 export const topicTypes = ["talk","workshop","panel","lightning"] as const
 export type Audience = typeof audiences[number]
@@ -53,6 +53,7 @@ export const audienceLabels: Record<Audience, [string,string]> = {
   not_registered: ["尚未确认参会","Without confirmed registration"],
   registered: ["已确认参会","Confirmed attendees"],
   approved: ["已录取的提案","Accepted proposals"],
+  confirmed: ["已确认出席的提案","Confirmed proposals"],
   waitlisted: ["候补提案","Waitlisted proposals"],
   rejected: ["未录取的提案","Declined proposals"],
   manual: ["手动选择账号","Manually selected accounts"],

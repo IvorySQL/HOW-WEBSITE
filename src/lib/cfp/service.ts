@@ -79,7 +79,7 @@ export type Proposal = {
   status: ProposalReviewStatus; admin_feedback: string | null; created_at: string
 }
 export type CFPData = { user: User | null; sessions: Proposal[]; policy: CFPPolicy | null; speaker?: {
-  full_name: string; company: string | null; bio: string | null; bio_zh: string | null; avatar_url: string | null
+  full_name: string; company: string | null; position: string | null; bio: string | null; bio_zh: string | null; avatar_url: string | null
 } | null }
 const columns = "id,user_id,title,title_zh,abstract,abstract_zh,duration,type,status,admin_feedback,created_at,proposal_details"
 
@@ -97,10 +97,10 @@ export async function loadCFPData(client: SupabaseClient): Promise<CFPData> {
     const [policy, sessions, profile] = await Promise.all([
       readPolicy(client),
       client.from("sessions").select(columns).eq("user_id", user.id).order("created_at", { ascending: false }),
-      Promise.resolve().then(() => client.from("profiles").select("full_name,company,bio,bio_zh,avatar_url").eq("id", user.id).maybeSingle()).catch(() => null),
+      client.from("profiles").select("full_name,company,position,bio,bio_zh,avatar_url").eq("id", user.id).single(),
     ])
-    if (sessions.error || !sessions.data) throw new CFPError("load_failed")
-    return { user, sessions: sessions.data, policy, speaker: profile?.error ? null : profile?.data ?? null }
+    if (sessions.error || !sessions.data || profile.error || !profile.data) throw new CFPError("load_failed")
+    return { user, sessions: sessions.data, policy, speaker: profile.data }
   } catch { throw new CFPError("load_failed") }
 }
 

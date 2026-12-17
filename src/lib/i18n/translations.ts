@@ -77,6 +77,7 @@ export const cfp = {
   status: { en: "Status", zh: "状态" },
   pending: { en: "Pending Review", zh: "待审核" },
   approved: { en: "Accepted", zh: "已录取" },
+  confirmed: { en: "Confirmed", zh: "已确认出席" },
   waitlisted: { en: "Waitlisted", zh: "候补" },
   rejected: { en: "Declined", zh: "未录取" },
   noSubmissions: { en: "You haven't submitted any proposals yet.", zh: "您还没有提交过提案。" },

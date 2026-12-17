@@ -6,6 +6,7 @@ import { useLocale } from "@/lib/i18n/provider"
 
 import { startTransition, useState, useEffect, useRef } from "react"
 import Link from "next/link"
+import Image from "next/image"
 import { createClient } from "@/lib/supabase/client"
 import { AccountRequestError, prepareAccountRequest } from "@/lib/auth/prepare-account-request"
 import { watchAuthUser } from "@/lib/auth/watch-auth-user"
@@ -51,6 +52,8 @@ function writeReceipt(id: string | null, owner: string | null = null) {
 
 function statusBadge(status: string, locale: "en" | "zh") {
   switch (status) {
+    case "confirmed":
+      return <Badge className="border-cyan-300 bg-cyan-100 text-cyan-900 dark:border-cyan-700 dark:bg-cyan-950 dark:text-cyan-200">{cfp.confirmed[locale]}</Badge>
     case "pending":
       return <Badge variant="secondary">{cfp.pending[locale]}</Badge>
     case "approved":
@@ -107,6 +110,7 @@ export default function CFPPage() {
   const selectedDuration = durations.includes(Number(duration)) ? duration : String(durations[0])
   const profilePhoto = data?.speaker?.avatar_url
   const mayUseAvatar = profilePhoto && user && ownedProposalPhoto(profilePhoto,user.id)
+  const photoPreview = user ? photoUrl : guestPhoto ? `data:image/jpeg;base64,${guestPhoto}` : null
   const zh = locale === "zh"
   const needsRecovery = submitError === "operation_failed" && hasAttempt
   const submitErrorMessage = needsRecovery
@@ -132,9 +136,10 @@ export default function CFPPage() {
           const p = result.speaker
           setSpeaker({
             full_name: p?.full_name || String(result.user.user_metadata?.full_name || ""),
-            company: p?.company || "", position: "",
+            company: p?.company || "", position: p?.position || "",
             bio: locale === "zh" ? p?.bio_zh || "" : p?.bio || "",
           })
+          setPhotoUrl(p?.avatar_url && ownedProposalPhoto(p.avatar_url, result.user.id) ? p.avatar_url : null)
         }
         draftOwner.current = result.user?.id || null
         const saved = readReceipt(draftOwner.current)
@@ -263,7 +268,18 @@ export default function CFPPage() {
         const result = await submitCFP(values)
         if (draftOwner.current !== owner || identity.current.version !== version) return
         if (!result.success) { setSubmitError(result.code); return }
-        setData(previous => previous ? { ...previous, sessions: [result.data, ...previous.sessions.filter(session => session.id !== result.data.id)] } : previous)
+        setData(previous => previous ? {
+          ...previous,
+          sessions: [result.data, ...previous.sessions.filter(session => session.id !== result.data.id)],
+          speaker: values.proposalDetails && previous.speaker ? {
+            ...previous.speaker,
+            full_name: values.proposalDetails.full_name,
+            company: values.proposalDetails.company,
+            position: values.proposalDetails.position,
+            [values.proposalDetails.language === "zh" ? "bio_zh" : "bio"]: values.proposalDetails.bio,
+            avatar_url: values.proposalDetails.photo_url,
+          } : previous.speaker,
+        } : previous)
         attempt.current = null
         setHasAttempt(false)
         confirmReceipt(result.data.id, result.data.title, owner)
@@ -388,7 +404,14 @@ export default function CFPPage() {
                   <div className="grid gap-4 sm:grid-cols-3">
                     <div className="space-y-2">
                       <Label htmlFor="cfp-language">{zh ? "投稿语言" : "Proposal language"}</Label>
-                      <select id="cfp-language" className={selectClass} value={language} onChange={e => setLanguage(e.target.value as typeof language)}>
+                      <select id="cfp-language" className={selectClass} value={language} onChange={e => {
+                        const next = e.target.value as typeof language
+                        if (user && data?.speaker) {
+                          const currentBio = (language === "zh" ? data.speaker.bio_zh : data.speaker.bio) || ""
+                          if (speaker.bio === currentBio) setSpeaker(current => ({ ...current, bio: (next === "zh" ? data.speaker?.bio_zh : data.speaker?.bio) || "" }))
+                        }
+                        setLanguage(next)
+                      }}>
                         <option value="zh">中文</option><option value="en">English</option>
                       </select>
                     </div>
@@ -420,6 +443,7 @@ export default function CFPPage() {
                   </div>
                   <div className="space-y-4 border-t pt-5">
                     <h2 className="font-semibold">{zh ? "讲者资料" : "Speaker details"}</h2>
+                    {user && <p className="text-sm text-muted-foreground">{zh ? "已填入你的个人资料。提交提案时，此处的姓名、单位、职位、对应投稿语言的简介和照片将同步更新到你的个人资料。" : "These details come from your profile. Submitting updates your profile name, organization, job title, bio in the proposal language, and photo."}</p>}
                     <div className="grid gap-4 sm:grid-cols-3">
                       {([
                         ["full_name",zh ? "姓名" : "Name","name",128],
@@ -447,9 +471,10 @@ export default function CFPPage() {
                         void uploadPhoto(file)
                       }} />
                       <p id="cfp-photo-hint" className="text-xs text-muted-foreground">{zh ? "JPEG、PNG 或 WebP，不超过 5 MB。" : "JPEG, PNG or WebP, up to 5 MB."}</p>
+                      {photoPreview && <Image src={photoPreview} alt={zh ? "讲者照片预览" : "Speaker photo preview"} width={160} height={160} unoptimized className="h-40 w-40 rounded-lg border object-contain" />}
                       <div className="flex flex-wrap items-center gap-2">
                         {mayUseAvatar && <Button type="button" variant="outline" size="sm" onClick={() => { setPhotoUrl(profilePhoto); setPhotoError(false) }}>{zh ? "使用账号头像" : "Use profile photo"}</Button>}
-                        {(user ? photoUrl : guestPhoto) && <><span role="status" className="text-sm">{zh ? "已添加照片" : "Photo attached"}</span><Button type="button" variant="ghost" size="sm" onClick={() => { setPhotoUrl(null); setGuestPhoto(undefined); setPhotoError(false) }}>{zh ? "移除照片" : "Remove photo"}</Button></>}
+                        {photoPreview && <Button type="button" variant="ghost" size="sm" onClick={() => { setPhotoUrl(null); setGuestPhoto(undefined); setPhotoError(false) }}>{zh ? "移除照片" : "Remove photo"}</Button>}
                       </div>
                       {uploading && <p role="status" className="text-sm">{zh ? "正在处理照片…" : "Preparing photo…"}</p>}
                       {photoError && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{zh ? "无法添加照片，请换一张符合要求的图片重试。" : "Could not attach this photo. Try another image that meets the requirements."}</p>}
