@@ -71,6 +71,27 @@ test("same CFP request retries recover one proposal but changed content or anoth
   await assert.rejects(submitProposal(client(() => json({ ...row, user_id: "other" })), input), e => e.code === "request_conflict")
 })
 
+test("one authenticated owner can create multiple CFP proposals with independent request IDs", async () => {
+  const { submitProposal } = await cfp()
+  const saved = new Map()
+  const db = client((url, options) => {
+    if (options.method === "POST") {
+      const values = JSON.parse(options.body)
+      const proposal = { ...row, ...values }
+      saved.set(values.id, proposal)
+      return json(proposal)
+    }
+    const id = new URL(url).searchParams.get("id")?.replace(/^eq\./, "")
+    return json(saved.get(id) ?? null)
+  })
+  const second = { ...input, requestId: "33333333-3333-4333-8333-333333333333", title: "Second session" }
+  assert.equal((await submitProposal(db, input)).id, input.requestId)
+  assert.equal((await submitProposal(db, second)).id, second.requestId)
+  assert.equal((await submitProposal(db, second)).id, second.requestId)
+  assert.equal(saved.size, 2)
+  assert.ok([...saved.values()].every(proposal => proposal.user_id === user.id))
+})
+
 test("concurrent duplicate CFP insert re-reads the matching row after unique violation", async () => {
   const { submitProposal } = await cfp()
   let reads = 0

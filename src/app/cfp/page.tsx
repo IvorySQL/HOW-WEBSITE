@@ -189,6 +189,7 @@ export default function CFPPage() {
   }
 
   function startAnotherProposal() {
+    if (pending.current) return
     completed.current = false
     setReceipt(null)
     writeReceipt(null)
@@ -350,9 +351,13 @@ export default function CFPPage() {
           {policyState === "open" && <Button type="button" variant="outline" onClick={startAnotherProposal}><Plus />{zh ? "提交另一篇" : "Submit another proposal"}</Button>}
         </div>
       </section>}
-      {(!receipt || user) && <Tabs id={submissionPanelId} tabIndex={-1} className="scroll-mt-24 focus:outline-none" value={tab} onValueChange={value => { if (!pending.current) setTab(value) }}>
+      {(!receipt || user) && <Tabs id={submissionPanelId} tabIndex={-1} className="scroll-mt-24 focus:outline-none" value={tab} onValueChange={value => {
+        if (pending.current) return
+        if (value === "new" && receipt) startAnotherProposal()
+        else setTab(value)
+      }}>
         <TabsList className="mb-3">
-          <TabsTrigger value="new" disabled={submitting || !!receipt}>
+          <TabsTrigger value="new" disabled={submitting}>
             <Plus className="h-4 w-4 mr-1" />
             {cfp.submitTitle[locale]}
           </TabsTrigger>

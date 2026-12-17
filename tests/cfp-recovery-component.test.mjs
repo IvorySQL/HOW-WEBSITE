@@ -173,3 +173,41 @@ test("a guest can check and recover the same proposal even when the CFP has just
   assert.equal(h.calls[1].requestId, h.calls[0].requestId)
   assert.ok(text(h.render()).includes(h.calls[0].requestId))
 })
+
+for (const entry of ["tab", "receipt button", "tab after refresh"]) {
+  test(`registered speakers can submit a second proposal via ${entry}`, async () => {
+    const storage = new Map()
+    let h = mount({ loseFirst: false, storage })
+    await fill(h)
+    nodes(h.render()).find(node => node.type === "form").props.onSubmit({ preventDefault() {} })
+    await h.settle()
+    const firstId = h.calls[0].requestId
+    assert.ok(text(h.render()).includes("Proposal submitted successfully"))
+    if (entry === "tab after refresh") {
+      h = mount({ loseFirst: false, storage })
+      await h.settle()
+    }
+    const tree = h.render()
+    if (entry === "receipt button") {
+      nodes(tree).find(node => node.type === "Button" && text(node).includes("Submit another proposal")).props.onClick()
+    } else {
+      const trigger = nodes(tree).find(node => node.type === "TabsTrigger" && node.props.value === "new")
+      assert.equal(trigger.props.disabled, false)
+      nodes(tree).find(node => node.type === "Tabs").props.onValueChange("new")
+    }
+    assert.equal(storage.has("how.cfp.receipt.v1"), false)
+    await fill(h)
+    nodes(h.render()).find(node => node.props.id === "title").props.onChange({ target: { value: "Second proposal" } })
+    nodes(h.render()).find(node => node.type === "form").props.onSubmit({ preventDefault() {} })
+    await h.settle()
+    const second = h.calls.at(-1)
+    assert.notEqual(second.requestId, firstId)
+    assert.equal(second.expectedUserId, user.id)
+    assert.equal(second.title, "Second proposal")
+    assert.ok(text(h.render()).includes(second.requestId))
+    if (entry !== "tab after refresh") {
+      assert.equal(h.calls.length, 2)
+      assert.equal(nodes(h.render()).filter(node => node.type === "Card").length, 2)
+    }
+  })
+}

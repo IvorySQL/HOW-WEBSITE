@@ -269,6 +269,7 @@ export default function AdminSessionsPage() {
         <div className="space-y-4">
           {filtered.map((session) => {
             const details = session.proposal_details
+            const isGuestSubmission = session.user_id === null && !!session.guest_email
             const speakerName = details?.full_name || session.profiles?.full_name
             const speakerLine = [speakerName, details?.company || session.profiles?.company, details?.position].filter(Boolean).join(" · ")
             const kind = topicTypes.find(type => type === session.type)
@@ -287,14 +288,14 @@ export default function AdminSessionsPage() {
                       />
                       <Badge variant="outline">{session.duration} {locale === "zh" ? "分钟" : "min"} · {kindLabel}</Badge>
                       {details && <Badge variant="outline">{details.language === "zh" ? "中文" : "English"}</Badge>}
-                      {session.guest_email && <Badge variant="outline">{locale === "zh" ? "访客投稿" : "Guest proposal"}</Badge>}
+                      {isGuestSubmission && <Badge variant="outline">{locale === "zh" ? "访客投稿" : "Guest proposal"}</Badge>}
                     </div>
                     <h3 className="break-words font-medium text-lg mb-1">{session.title}</h3>
                     {session.title_zh && <p className="text-sm text-muted-foreground mb-2">{session.title_zh}</p>}
                     <p className="text-sm text-zinc-400 line-clamp-2 mb-2">{session.abstract}</p>
                     <p className="break-words text-xs text-muted-foreground">{speakerLine}</p>
-                    {session.guest_email && <p className="break-words text-xs text-muted-foreground">
-                      {locale === "zh" ? "联系邮箱（未验证）：" : "Contact email (unverified): "}{session.guest_email}
+                    {isGuestSubmission && <p className="break-words text-xs text-muted-foreground">
+                      {locale === "zh" ? "未登录投稿的联系邮箱（未验证）：" : "Guest submission contact email (unverified): "}{session.guest_email}
                     </p>}
                     {session.admin_feedback && (
                       <div className="mt-3 p-3 bg-zinc-800/50 rounded-lg border border-zinc-700">
@@ -387,7 +388,7 @@ export default function AdminSessionsPage() {
                           {details?.outline && <div><Label>{locale === "zh" ? "议题大纲" : "Outline"}</Label><p className="whitespace-pre-wrap break-words text-sm">{details.outline}</p></div>}
                           {details && <div><Label>{locale === "zh" ? "个人简介" : "Speaker bio"}</Label><p className="whitespace-pre-wrap break-words text-sm">{details.bio}</p></div>}
                           {details?.photo_url && session.user_id && ownedProposalPhoto(details.photo_url,session.user_id) && <a className="text-sm underline underline-offset-4" href={details.photo_url} target="_blank" rel="noopener noreferrer">{locale === "zh" ? "查看个人照片" : "View speaker photo"}</a>}
-                          {!session.user_id && details?.has_guest_photo && <a className="text-sm underline underline-offset-4" href={`/api/admin/proposals/${encodeURIComponent(session.id)}/photo`} target="_blank" rel="noopener noreferrer">{locale === "zh" ? "查看个人照片" : "View speaker photo"}</a>}
+                          {details?.has_guest_photo && <a className="text-sm underline underline-offset-4" href={`/api/admin/proposals/${encodeURIComponent(session.id)}/photo`} target="_blank" rel="noopener noreferrer">{locale === "zh" ? "查看个人照片" : "View speaker photo"}</a>}
                           <div className="flex flex-wrap gap-2 items-center">
                             <Badge variant="outline">{session.duration} min</Badge>
                             <Badge variant="outline">{kindLabel}</Badge>
