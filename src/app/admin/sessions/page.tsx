@@ -1,6 +1,8 @@
 "use client"
 
 import Link from "next/link"
+import { sessionHref } from "@/lib/content/session-details"
+import { refreshSessionMedia } from "@/app/admin/actions/publication"
 import { useSearchParams } from "next/navigation"
 import { ownedProposalPhoto } from "@/lib/cfp/service"
 import { isProposalDecision, notificationCsv, topicLabels, topicTypes } from "@/lib/notifications"
@@ -25,7 +27,7 @@ import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuIte
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { toast } from "sonner"
-import { CheckCircle, Clock, XCircle, FileText, Video, Eye, Search, Filter, Download } from "lucide-react"
+import { CheckCircle, Clock, XCircle, FileText, Video, Eye, Search, Filter, Download, Copy, ExternalLink } from "lucide-react"
 import { unpublishSession } from "@/app/admin/actions/publication"
 import { PublicationActions } from "@/components/admin/publication-actions"
 import { PublicationBadge } from "@/components/admin/publication-badge"
@@ -159,6 +161,7 @@ function AdminSessionsPage({ initialProposal = "" }: { initialProposal?: string 
     setUploading(true)
     try {
       await uploadSessionMedia(createClient(), id, file, type)
+      await refreshSessionMedia(id)
       toast.success(type === "slides" ? adminT.pptUploaded[locale] : adminT.videoUploaded[locale])
       await loadSessions()
     } catch { toast.error(locale === "zh" ? "附件上传或保存失败，请重试。" : "Unable to upload or save media. Please try again.") }
@@ -168,6 +171,12 @@ function AdminSessionsPage({ initialProposal = "" }: { initialProposal?: string 
   const filtered = sessions.filter(session => matchesProposal(session, {
     search, status: filter, type: typeFilter, language: languageFilter, publication: publicationFilter, account: accountFilter,
   }))
+  async function copySessionUrl(id: string) {
+    try {
+      await navigator.clipboard.writeText(new URL(sessionHref(id), window.location.origin).href)
+      toast.success(t("议题链接已复制", "Session link copied"))
+    } catch { toast.error(t("无法复制链接，请打开公开页面并复制地址。", "Could not copy the link. Open the public page and copy its address.")) }
+  }
   const guests = filtered.filter(session => session.guest_email)
 
   function exportGuests() {
@@ -302,6 +311,8 @@ function AdminSessionsPage({ initialProposal = "" }: { initialProposal?: string 
                   </div>
 
                   <div className="flex max-w-full flex-wrap items-center gap-2 lg:max-w-sm lg:shrink-0">
+                    {(session.status === "approved" || session.status === "confirmed" || session.publication_status === "published") && <Button variant="outline" size="icon" disabled={session.publication_status !== "published"} onClick={() => copySessionUrl(session.id)} aria-label={t("复制公开议题链接", "Copy public session URL")} title={session.publication_status === "published" ? t("复制公开议题链接", "Copy public session URL") : t("发布议题后可复制公开链接", "Publish the session to enable its public link")}><Copy className="size-4" /></Button>}
+                    {session.publication_status === "published" && <a href={sessionHref(session.id)} target="_blank" rel="noopener noreferrer" aria-label={t("打开公开议题页面", "Open public session page")} title={t("打开公开议题页面", "Open public session page")} className="rounded-md border p-2"><ExternalLink className="size-4" /></a>}
                     {!mock && (session.status === "approved" || session.status === "confirmed" || session.publication_status === "published") && <PublicationActions
                       id={session.id} locale={locale} kind="session" status={session.publication_status ?? "draft"}
                       publishDisabled={session.primary_speaker?.publication_status !== "published" || (session.status !== "approved" && session.status !== "confirmed")}

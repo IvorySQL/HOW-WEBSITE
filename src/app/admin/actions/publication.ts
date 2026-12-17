@@ -1,6 +1,7 @@
 "use server"
 
 import { revalidatePath, updateTag } from "next/cache"
+import { sessionHref } from "@/lib/content/session-details"
 import { requireAdmin } from "@/lib/auth/require-admin"
 import { createServerSupabase } from "@/lib/supabase/server"
 import { validateSettingsDraft } from "@/lib/content/settings"
@@ -62,11 +63,11 @@ export async function unpublishSpeaker(id: string) {
 }
 
 export async function publishSession(id: string) {
-  return runPublicationAction("publish_session", { p_session_id: id }, ["/admin/sessions", "/speakers", "/schedule"])
+  return runPublicationAction("publish_session", { p_session_id: id }, ["/admin/sessions", "/speakers", "/schedule", sessionHref(id), "/"])
 }
 
 export async function unpublishSession(id: string) {
-  return runPublicationAction("unpublish_session", { p_session_id: id }, ["/admin/sessions", "/schedule"])
+  return runPublicationAction("unpublish_session", { p_session_id: id }, ["/admin/sessions", "/schedule", sessionHref(id), "/"])
 }
 
 export async function publishSponsor(id: string) {
@@ -104,4 +105,13 @@ export async function publishSiteSettings() {
 
 export async function rollbackSiteSettings(releaseId: string) {
   return runPublicationAction("rollback_site_settings_release", { p_release_id: releaseId }, ["/", "/admin/settings", "/cfp", "/about", "/attend", "/venue", "/sponsors", "/privacy", "/code-of-conduct"])
+}
+
+export async function refreshSessionMedia(id: string) {
+  try {
+    await requireAdmin()
+    updateTag(PUBLIC_CONTENT_CACHE_TAG)
+    revalidatePath(sessionHref(id))
+    return { ok: true }
+  } catch { return { ok: false } }
 }

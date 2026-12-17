@@ -1,4 +1,5 @@
 import "server-only"
+import { loadPublishedSession, type SessionDetails } from "./session-details"
 
 import { getContentMode } from "@/lib/content/mode"
 import type {
@@ -169,7 +170,7 @@ export async function getPublishedSessions(): Promise<PublicContentResult<Publis
 
   try {
     const supabase = createPublicContentClient()
-    const { data, error } = await supabase.from("published_sessions").select("*").order("published_at", { ascending: false })
+    const { data, error } = await supabase.from("published_sessions").select("id,speaker_id,title,title_zh,abstract,abstract_zh,duration,type,slides_url,video_url,published_at").order("published_at", { ascending: false })
     if (error) return unavailable()
     return listResult((data ?? []) as PublishedSession[])
   } catch {
@@ -267,4 +268,13 @@ export async function getPublishedAgenda(): Promise<PublicContentResult<AgendaRe
   } catch {
     return unavailable()
   }
+}
+
+export async function getPublishedSession(id: string): Promise<PublicContentResult<SessionDetails>> {
+  if (getContentMode() === "mock") {
+    const session = getMockSessions().find(session => session.id === id)
+    return session ? { status: "ready", data: { ...toMockSession(session), speaker: toMockSpeaker(session.profiles), co_speakers: [] } } : { status: "empty" }
+  }
+  try { return await loadPublishedSession(createPublicContentClient(), id) }
+  catch { return unavailable() }
 }
