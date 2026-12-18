@@ -9,6 +9,7 @@ import { createClient } from "@/lib/supabase/client"
 import { watchAuthUser } from "@/lib/auth/watch-auth-user"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -147,54 +148,67 @@ export function EmailNotifications() {
   const confirmedRows = retryJob?.payload.rows ?? prepared?.preview.rows ?? []
   const canCompose = selected.length > 0 && selected.length <= 1000 && !!subject.trim() && !!body.trim() && !loading && !loadError && configured
 
-  return <div className="mx-auto max-w-6xl space-y-6">
-    <header className="space-y-2"><h1 className="flex items-center gap-2 text-2xl font-bold"><Mail className="size-6" />{t("邮件通知", "Email notifications")}</h1>
-      <p className="text-sm text-muted-foreground">{t("按议题选择主讲者、共同讲者和访客讲者。每个勾选项将收到一封个性化邮件。", "Choose primary, co-speaker, and guest recipients by session. Each selected entry receives its own personalized email.")}</p></header>
-    {!configured && <p role="alert" className="rounded-lg border p-4 text-sm">{errorText(new Error("EMAIL_NOT_CONFIGURED"), zh)}</p>}
-    <section className="space-y-4 rounded-xl border p-4 sm:p-6" aria-labelledby="email-recipients">
-      <h2 id="email-recipients" className="text-lg font-semibold">{t("1. 选择收件人", "1. Choose recipients")}</h2>
-      <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2">
-        <div className="space-y-2"><Label htmlFor="email-audience">{t("议题状态", "Session status")}</Label><select id="email-audience" className={selectClass} value={filter.audience} onChange={e => updateFilter({ ...filter, audience: e.target.value as EmailAudience })}>{emailAudiences.map(a => <option key={a} value={a}>{emailAudienceLabels[a][l]}</option>)}</select></div>
-        <div className="space-y-2"><Label htmlFor="email-search">{t("姓名、邮箱或议题", "Name, email, or session")}</Label><Input id="email-search" type="search" maxLength={200} value={filter.query} onChange={e => updateFilter({ ...filter, query: e.target.value })} /></div>
-      </fieldset>
+  return <div className="grid min-w-0 gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
+    <div className="contents xl:block xl:min-w-0 xl:space-y-6">
+      <header className="space-y-2"><h1 className="flex items-center gap-2 text-2xl font-bold"><Mail className="size-6" />{t("邮件通知", "Email notifications")}</h1>
+        <p className="text-sm text-muted-foreground">{t("按议题选择主讲者、共同讲者和访客讲者。每个勾选项将收到一封个性化邮件。", "Choose primary, co-speaker, and guest recipients by session. Each selected entry receives its own personalized email.")}</p></header>
+      {!configured && <p role="alert" className="rounded-lg border p-4 text-sm">{errorText(new Error("EMAIL_NOT_CONFIGURED"), zh)}</p>}
+      <section className="space-y-4 rounded-xl border p-4 sm:p-6" aria-labelledby="email-recipients">
+        <h2 id="email-recipients" className="text-lg font-semibold">{t("1. 选择收件人", "1. Choose recipients")}</h2>
+        <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-2"><Label htmlFor="email-audience">{t("议题状态", "Session status")}</Label><select id="email-audience" className={selectClass} value={filter.audience} onChange={e => updateFilter({ ...filter, audience: e.target.value as EmailAudience })}>{emailAudiences.map(a => <option key={a} value={a}>{emailAudienceLabels[a][l]}</option>)}</select></div>
+          <div className="space-y-2"><Label htmlFor="email-search">{t("姓名、邮箱或议题", "Name, email, or session")}</Label><Input id="email-search" type="search" maxLength={200} value={filter.query} onChange={e => updateFilter({ ...filter, query: e.target.value })} /></div>
+        </fieldset>
+      </section>
+
+      <section className="order-2 space-y-4 rounded-xl border p-4 sm:p-6 xl:order-none" aria-labelledby="email-message">
+        <div className="flex flex-wrap justify-between gap-2"><h2 id="email-message" className="text-lg font-semibold">{t("2. 编写并预览邮件", "2. Compose and preview")}</h2><Button size="sm" variant="outline" disabled={busy} onClick={() => { const template = emailTemplate(filter.audience, zh); setSubject(template.subject); setBody(template.body); invalidate() }}>{t("使用当前状态模板", "Use status template")}</Button></div>
+        <p className="text-sm text-muted-foreground">{t("切换状态时会加载对应模板，您可以继续编辑。", "Changing the status loads its template. You can edit the message before sending.")}</p>
+        <fieldset disabled={busy} className="space-y-4">
+          <div className="space-y-2"><Label htmlFor="email-subject">{t("邮件主题", "Subject")}</Label><Input id="email-subject" maxLength={160} value={subject} onChange={e => { setSubject(e.target.value); invalidate() }} /></div>
+          <div className="space-y-2"><Label htmlFor="email-body">{t("邮件正文", "Message")}</Label><Textarea id="email-body" rows={12} maxLength={5000} value={body} onChange={e => { setBody(e.target.value); invalidate() }} /></div>
+          <p className="text-xs text-muted-foreground">{t("占位符：{title} 议题标题 · {email} 收件邮箱 · {name} 讲者姓名 · {profile} 个人中心链接（需登录）", "Placeholders: {title} session title · {email} recipient email · {name} speaker name · {profile} profile URL (sign-in required)")}</p>
+          <div className="flex flex-wrap gap-3"><Button variant="outline" disabled={!canCompose || busy} onClick={preview}><Eye className="size-4" />{t("预览实际邮件", "Preview personalized emails")}</Button><Button disabled={!prepared || busy || !canCompose} onClick={() => { setRetryJob(null); setConfirmation(true); setError("") }}><Send className="size-4" />{t("发送邮件", "Send emails")}</Button></div>
+        </fieldset>
+        {error && !confirmation && !previewOpen && <p role="alert" className="text-sm text-red-600">{error}</p>}
+      </section>
+
+      <section className="order-3 space-y-4 xl:order-none" aria-labelledby="email-history"><div className="flex items-center justify-between gap-3"><h2 id="email-history" className="text-lg font-semibold">{t("发送记录", "Send history")}</h2><Button size="sm" variant="outline" disabled={busy} onClick={() => void refreshHistory()}><RefreshCw className="size-4" />{t("刷新记录", "Refresh history")}</Button></div>
+        <p className="text-xs text-muted-foreground">{t("“已发送”表示 Resend 已接受邮件，不表示已送达收件箱。显示最近 50 次发送。", '“Sent” means Resend accepted the emails, not confirmed inbox delivery. Showing the latest 50 sends.')}</p>
+        {historyError ? <p role="alert">{historyError}</p> : !history.length ? <p className="text-sm text-muted-foreground">{t("暂无发送记录。", "No emails sent yet.")}</p> : <ol className="divide-y rounded-lg border">{history.map(job => <li key={job.id} className="space-y-2 p-4 text-sm">
+          <div className="flex flex-wrap justify-between gap-2"><span className="font-medium break-words">{job.payload.subject}</span><time dateTime={job.created_at}>{new Date(job.created_at).toLocaleString(zh ? "zh-CN" : "en-GB")}</time></div>
+          <p>{emailAudienceLabels[job.payload.filter.audience][l]} · {job.status === "sent" ? t("已发送", "Sent") : job.status === "sending" ? t("发送中 / 待确认", "Sending / awaiting confirmation") : t("需要重试", "Needs retry")} · {job.provider_ids.length} / {job.payload.rows.length}</p>
+          {job.error && <p className="text-muted-foreground">{errorText(new Error(job.error), zh)}</p>}
+          <div className="flex gap-2"><Button size="sm" variant="outline" disabled={busy} onClick={() => setHistoryJob(job)}>{t("查看邮件", "View messages")}</Button>{job.status !== "sent" && <Button size="sm" variant="outline" disabled={busy || historyTime - Date.parse(job.created_at) >= 23 * 60 * 60 * 1000} onClick={() => { setRetryJob(job); setConfirmation(true); setError("") }}>{t("重试原发送", "Retry original send")}</Button>}</div>
+        </li>)}</ol>}
+      </section>
+    </div>
+    <aside aria-labelledby="email-results" className="order-1 min-w-0 rounded-xl border bg-card xl:order-none xl:sticky xl:top-24 xl:col-start-2 xl:row-start-1 xl:h-[calc(100dvh-11rem)] xl:min-h-96 xl:self-start flex flex-col overflow-hidden">
+      <div className="shrink-0 space-y-4 border-b p-4">
+        <h2 id="email-results" className="text-lg font-semibold">{t("收件人", "Recipients")}</h2>
       <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
         <label className="flex items-center gap-2"><input type="checkbox" disabled={busy || loading || !selectable.length || selectable.length > 1000} checked={selectable.length > 0 && selected.length === selectable.length} onChange={e => { setSelected(e.target.checked ? selectable.map(row => row.id) : []); invalidate() }} />{t("全选匹配项", "Select all matches")}</label>
         <span role="status">{t(`已选择 ${selected.length} / ${rows.length} 项`, `${selected.length} of ${rows.length} entries selected`)}</span>
         <Button size="sm" variant="outline" disabled={busy} onClick={() => { setLoading(true); setSelected([]); invalidate(); setReload(n => n + 1) }}><RefreshCw className="size-4" />{t("刷新", "Refresh")}</Button>
       </div>
       <p className="text-xs text-muted-foreground">{t("同一讲者的不同议题会分别显示和发送。每次最多选择 1,000 项。", "A speaker with multiple sessions appears and receives email separately for each session. Select up to 1,000 entries per send.")}</p>
-      {loading ? <p role="status">{t("正在加载收件人…", "Loading recipients…")}</p> : loadError ? <p role="alert">{loadError}</p> : !rows.length ? <p>{t("没有符合条件的讲者。", "No matching speakers.")}</p> : <div className="max-h-[32rem] overflow-y-auto divide-y rounded-lg border">
+      </div>
+      <div className="min-h-0 max-h-[32rem] flex-1 overflow-y-auto overscroll-contain xl:max-h-none" aria-busy={loading}>
+      {loading ? <p className="p-4 text-sm" role="status">{t("正在加载收件人…", "Loading recipients…")}</p> : loadError ? <p className="p-4 text-sm" role="alert">{loadError}</p> : !rows.length ? <p className="p-4 text-sm text-muted-foreground">{t("没有符合条件的讲者。", "No matching speakers.")}</p> : <div className="divide-y">
         {[...groups.entries()].map(([id, recipients]) => <div key={id} className="p-4">
           <h3 className="font-medium break-words">{recipients[0].title}</h3><p className="mb-2 text-xs text-muted-foreground">{emailAudienceLabels[recipients[0].status][l]}</p>
-          {recipients.map(row => <label key={row.id} className="flex items-start gap-3 rounded-md py-2 text-sm">
+          {recipients.map(row => <label key={row.id} className="flex cursor-pointer items-start gap-3 rounded-md py-3 text-sm hover:bg-muted/50 has-[:disabled]:cursor-default">
             <input className="mt-1 size-4 shrink-0" type="checkbox" disabled={busy || !row.email || (!selectedSet.has(row.id) && selected.length >= 1000)} checked={selectedSet.has(row.id)} onChange={e => { setSelected(ids => e.target.checked ? [...ids, row.id] : ids.filter(id => id !== row.id)); invalidate() }} />
+            <Avatar className="size-9" aria-hidden="true">
+              {row.photoUrl && <AvatarImage src={row.photoUrl} alt="" loading="lazy" referrerPolicy="no-referrer" />}
+              <AvatarFallback className="text-xs">{row.name.trim().split(/\s+/).map(part => Array.from(part)[0]).slice(0, 2).join("").toUpperCase() || "?"}</AvatarFallback>
+            </Avatar>
             <span className="min-w-0"><span className="font-medium">{row.name || t("未填写姓名", "Unnamed speaker")}</span><span className="ml-2 text-xs text-muted-foreground">{row.role === "co" ? t("共同讲者", "Co-speaker") : row.role === "guest" ? t("访客主讲者", "Guest primary speaker") : t("主讲者", "Primary speaker")}</span><span className="block break-all text-muted-foreground">{row.email || t("缺少有效邮箱，无法发送", "No valid email — cannot send")}</span></span>
           </label>)}
         </div>)}
       </div>}
-    </section>
-
-    <section className="space-y-4 rounded-xl border p-4 sm:p-6" aria-labelledby="email-message">
-      <div className="flex flex-wrap justify-between gap-2"><h2 id="email-message" className="text-lg font-semibold">{t("2. 编写并预览邮件", "2. Compose and preview")}</h2><Button size="sm" variant="outline" disabled={busy} onClick={() => { const template = emailTemplate(filter.audience, zh); setSubject(template.subject); setBody(template.body); invalidate() }}>{t("使用当前状态模板", "Use status template")}</Button></div>
-      <p className="text-sm text-muted-foreground">{t("切换状态时会加载对应模板，您可以继续编辑。", "Changing the status loads its template. You can edit the message before sending.")}</p>
-      <fieldset disabled={busy} className="space-y-4">
-        <div className="space-y-2"><Label htmlFor="email-subject">{t("邮件主题", "Subject")}</Label><Input id="email-subject" maxLength={160} value={subject} onChange={e => { setSubject(e.target.value); invalidate() }} /></div>
-        <div className="space-y-2"><Label htmlFor="email-body">{t("邮件正文", "Message")}</Label><Textarea id="email-body" rows={12} maxLength={5000} value={body} onChange={e => { setBody(e.target.value); invalidate() }} /></div>
-        <p className="text-xs text-muted-foreground">{t("占位符：{title} 议题标题 · {email} 收件邮箱 · {name} 讲者姓名 · {profile} 个人中心链接（需登录）", "Placeholders: {title} session title · {email} recipient email · {name} speaker name · {profile} profile URL (sign-in required)")}</p>
-        <div className="flex flex-wrap gap-3"><Button variant="outline" disabled={!canCompose || busy} onClick={preview}><Eye className="size-4" />{t("预览实际邮件", "Preview personalized emails")}</Button><Button disabled={!prepared || busy || !canCompose} onClick={() => { setRetryJob(null); setConfirmation(true); setError("") }}><Send className="size-4" />{t("发送邮件", "Send emails")}</Button></div>
-      </fieldset>
-      {error && !confirmation && !previewOpen && <p role="alert" className="text-sm text-red-600">{error}</p>}
-    </section>
-
-    <section className="space-y-4" aria-labelledby="email-history"><div className="flex items-center justify-between gap-3"><h2 id="email-history" className="text-lg font-semibold">{t("发送记录", "Send history")}</h2><Button size="sm" variant="outline" disabled={busy} onClick={() => void refreshHistory()}><RefreshCw className="size-4" />{t("刷新记录", "Refresh history")}</Button></div>
-      <p className="text-xs text-muted-foreground">{t("“已发送”表示 Resend 已接受邮件，不表示已送达收件箱。显示最近 50 次发送。", '“Sent” means Resend accepted the emails, not confirmed inbox delivery. Showing the latest 50 sends.')}</p>
-      {historyError ? <p role="alert">{historyError}</p> : !history.length ? <p className="text-sm text-muted-foreground">{t("暂无发送记录。", "No emails sent yet.")}</p> : <ol className="divide-y rounded-lg border">{history.map(job => <li key={job.id} className="space-y-2 p-4 text-sm">
-        <div className="flex flex-wrap justify-between gap-2"><span className="font-medium break-words">{job.payload.subject}</span><time dateTime={job.created_at}>{new Date(job.created_at).toLocaleString(zh ? "zh-CN" : "en-GB")}</time></div>
-        <p>{emailAudienceLabels[job.payload.filter.audience][l]} · {job.status === "sent" ? t("已发送", "Sent") : job.status === "sending" ? t("发送中 / 待确认", "Sending / awaiting confirmation") : t("需要重试", "Needs retry")} · {job.provider_ids.length} / {job.payload.rows.length}</p>
-        {job.error && <p className="text-muted-foreground">{errorText(new Error(job.error), zh)}</p>}
-        <div className="flex gap-2"><Button size="sm" variant="outline" disabled={busy} onClick={() => setHistoryJob(job)}>{t("查看邮件", "View messages")}</Button>{job.status !== "sent" && <Button size="sm" variant="outline" disabled={busy || historyTime - Date.parse(job.created_at) >= 23 * 60 * 60 * 1000} onClick={() => { setRetryJob(job); setConfirmation(true); setError("") }}>{t("重试原发送", "Retry original send")}</Button>}</div>
-      </li>)}</ol>}
-    </section>
+      </div>
+    </aside>
 
     <Dialog open={previewOpen} onOpenChange={setPreviewOpen}><DialogContent className="sm:max-w-2xl max-h-[90dvh] overflow-y-auto"><DialogHeader><DialogTitle>{t("实际邮件预览", "Personalized email preview")}</DialogTitle><DialogDescription>{t("逐一检查所选收件人的邮件。", "Review the exact email for each selected recipient.")}</DialogDescription></DialogHeader>
       {prepared && previewRow && <><Label htmlFor="email-preview-recipient">{t("收件人 / 议题", "Recipient / session")}</Label><select id="email-preview-recipient" className={selectClass} value={previewIndex} onChange={e => setPreviewIndex(Number(e.target.value))}>{prepared.preview.rows.map((row, i) => <option key={row.id} value={i}>{row.name} · {row.email} · {row.title}</option>)}</select><p className="text-xs break-all">{t("发件人：", "From: ")}{prepared.preview.from}</p><p className="text-xs break-all">{t("收件人：", "To: ")}{previewRow.email}</p><article className="space-y-4 rounded-lg border p-4"><h3 className="font-semibold break-words">{previewRow.subject}</h3><p className="whitespace-pre-wrap break-words text-sm">{previewRow.text}</p></article></>}

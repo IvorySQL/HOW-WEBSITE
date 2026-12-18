@@ -18,7 +18,7 @@ export const emailDraftSchema = z.object({
 export type EmailDraft = z.infer<typeof emailDraftSchema>
 export type EmailRecipient = {
   id: string; sessionId: string; title: string; status: Exclude<EmailAudience, "all">;
-  name: string; email: string | null; role: "primary" | "co" | "guest"; profile: string
+  name: string; email: string | null; role: "primary" | "co" | "guest"; profile: string; photoUrl?: string | null
 }
 export type RenderedEmail = EmailRecipient & { subject: string; text: string }
 export type EmailPreview = { token: string; from: string; rows: RenderedEmail[] }
@@ -36,11 +36,15 @@ export function sessionRecipients(proposals: readonly AdminProposal[], filter: E
     if (filter.audience !== "all" && session.status !== filter.audience) return []
     const base = { sessionId: session.id, title: session.title, status: session.status, profile }
     const primary: EmailRecipient = {
-      ...base, id: `${session.id}:0`, name: session.proposal_details?.full_name || session.profiles?.full_name || session.primary_speaker?.name || "",
+      ...base, id: `${session.id}:0`,
+      photoUrl: session.primary_speaker?.avatar_url || session.proposal_details?.photo_url || session.profiles?.avatar_url
+        || (session.proposal_details?.has_guest_photo ? `/api/admin/proposals/${encodeURIComponent(session.id)}/photo` : null),
+      name: session.proposal_details?.full_name || session.profiles?.full_name || session.primary_speaker?.name || "",
       email: session.user_id ? session.account_email ?? null : session.guest_email ?? null, role: session.user_id ? "primary" : "guest",
     }
     return [primary, ...(session.co_speakers ?? []).map((speaker, i): EmailRecipient => ({
       ...base, id: `${session.id}:${i + 1}`, name: speaker.name, email: speaker.email, role: "co",
+      photoUrl: speaker.photo ? `data:image/jpeg;base64,${speaker.photo}` : null,
     }))].map(row => ({ ...row, email: row.email && z.email().safeParse(row.email.trim()).success ? row.email.trim() : null }))
       .filter(row => !query || [row.title, session.title_zh, row.name, row.email].some(value => value?.toLowerCase().includes(query)))
   }).sort((a, b) => a.sessionId.localeCompare(b.sessionId) || a.id.localeCompare(b.id))
@@ -60,7 +64,10 @@ export function renderEmails(draft: EmailDraft, available: EmailRecipient[]): Re
   return rows.map(row => {
     const subject = renderTemplate(draft.subject, row).replace(/[\r\n]+/g, " ")
     if (subject.length > 998) throw new Error("EMAIL_SUBJECT_TOO_LONG")
-    return { ...row, subject, text: renderTemplate(draft.body, row) }
+    // Photos are presentation-only: do not persist image data or invalidate email previews when a photo changes.
+    const { photoUrl, ...recipient } = row
+    void photoUrl
+    return { ...recipient, subject, text: renderTemplate(draft.body, row) }
   })
 }
 

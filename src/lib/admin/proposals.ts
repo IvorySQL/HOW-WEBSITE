@@ -10,8 +10,8 @@ export type AdminProposal = {
   duration: number; type: string; status: ProposalReviewStatus; admin_feedback: string | null; slides_url: string | null
   video_url: string | null; created_at: string; updated_at?: string
   speaker_id?: string | null; publication_status?: "draft" | "published"; published_at?: string | null
-  primary_speaker?: { id: string; name: string; publication_status: "draft" | "published" } | null
-  profiles?: { full_name: string; company: string | null } | null
+  primary_speaker?: { id: string; name: string; avatar_url?: string | null; publication_status: "draft" | "published" } | null
+  profiles?: { full_name: string; avatar_url?: string | null; company: string | null } | null
   proposal_details?: ProposalDetails | null
   co_speakers?: CoSpeaker[]
   guest_email?: string | null
@@ -25,7 +25,7 @@ export async function loadAdminProposals(client: Pick<SupabaseClient, "from" | "
   let cursor: Pick<AdminProposal, "created_at" | "id"> | undefined
   while (true) {
     let query = client.from("sessions")
-      .select("*, profiles!sessions_user_id_fkey(full_name, company),cfp_session_speakers(position,speaker:speakers(id,name,publication_status))").is("withdrawn_at", null)
+      .select("*, profiles!sessions_user_id_fkey(full_name, company, avatar_url),cfp_session_speakers(position,speaker:speakers(id,name,avatar_url,publication_status))").is("withdrawn_at", null)
       .order("created_at", { ascending: false }).order("id").limit(1000)
     if (boundary) query = query.lte("created_at", boundary)
     if (cursor) query = query.or(`created_at.lt.${cursor.created_at},and(created_at.eq.${cursor.created_at},id.gt.${cursor.id})`)

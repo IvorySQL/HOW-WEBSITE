@@ -76,7 +76,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     <div className="flex min-h-[calc(100vh-4rem)] flex-col md:flex-row">
       <AdminNavigation pathname={pathname} locale={locale} onLogout={handleLogout} />
 
-      <main className={`min-w-0 flex-1 p-4 sm:p-6 lg:p-8 ${pathname === "/admin/settings" ? "" : "overflow-auto"}`}>
+      <main className={`min-w-0 flex-1 p-4 sm:p-6 lg:p-8 ${pathname === "/admin/settings" || pathname === "/admin/notifications" ? "" : "overflow-auto"}`}>
         {children}
       </main>
     </div>
