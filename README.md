@@ -292,3 +292,32 @@ email API and checks the UI without sending mail; run it against a local server
 configured with placeholder Supabase values (mock mode). Use Node 22 or newer
 for the repository's TypeScript tests. Production migration and live Resend
 sending still require deployment verification.
+
+Guest CFP submissions send an automatic receipt to the submitted contact email
+using `RESEND_API_KEY` and `RESEND_FROM_EMAIL`. Apply
+`supabase/migrations/20261218020000_guest_cfp_receipt.sql` before deploying this
+feature. The receipt uses the saved speaker name, proposal title and contact
+email, and links to `https://ivorysql.io/profile`. It is sent only after the
+proposal is saved; co-speakers and signed-in submissions do not receive this
+automatic guest receipt. Email failures do not undo the proposal, and the success
+screen explains when email sending could not be confirmed.
+
+Receipt requests reuse a proposal-specific Resend idempotency key. Temporary
+failures are retried up to three attempts. The database verifies the full matching
+submission before releasing receipt details, and suppresses receipts for reviewed
+or withdrawn proposals and retries more than 23 hours after submission, keeping
+retries inside Resend's 24-hour duplicate-protection window. This is an immediate
+send with bounded retries, not a background email queue. If all attempts fail,
+server logs record `guest_cfp_receipt_failed` with the proposal ID and a safe error
+code; an administrator can follow up through email notifications.
+
+Apply `supabase/migrations/20261218030000_guest_cfp_profile_on_signin.sql` to fill
+empty profile fields when verified sign-in claims matching guest submissions.
+The newest nonblank guest values supply name, organization, job title, and the
+appropriate English/Chinese biography. Stored guest JPEGs become profile avatar
+data URLs. Existing profile values are preserved; an email-address default name
+is treated as a placeholder. This runs only for newly linked guest submissions,
+not proposals already linked before the migration. Later sign-ins do not restore
+fields the user has cleared. Verify against a migrated test database with
+`psql "$TEST_DATABASE_URL" -f scripts/verify-cfp-account-linking.sql`; the script
+rolls back its fixtures.

@@ -36,7 +36,7 @@ const emptySpeaker = { full_name:"", company:"", position:"", bio:"" }
 const selectClass = "h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
 const receiptKey = "how.cfp.receipt.v1"
 const submissionPanelId = "cfp-submission"
-type Receipt = { id: string; title?: string }
+type Receipt = { id: string; title?: string; emailStatus?: "sent" | "skipped" | "unavailable" }
 type GuestAttempt = { fingerprint: string; values: ReturnType<typeof parseGuestProposalInput> }
 
 function readReceipt(owner: string | null): Receipt | null {
@@ -194,9 +194,9 @@ export default function CFPPage() {
     if (receipt) receiptHeading.current?.focus()
   }, [receipt])
 
-  function confirmReceipt(id: string, proposalTitle: string, owner: string | null) {
+  function confirmReceipt(id: string, proposalTitle: string, owner: string | null, emailStatus?: Receipt["emailStatus"]) {
     completed.current = true
-    setReceipt({ id, title: proposalTitle })
+    setReceipt({ id, title: proposalTitle, emailStatus })
     writeReceipt(id, owner)
   }
 
@@ -324,7 +324,7 @@ export default function CFPPage() {
         if (!result.success) { setSubmitError(result.code); return }
         guestAttempt.current = null
         setHasAttempt(false)
-        confirmReceipt(result.id, values.title, null)
+        confirmReceipt(result.id, values.title, null, result.receiptEmail)
         if (fingerprint === currentFingerprint) {
           setTitle(""); setAbstract(""); setOutline(""); setCoSpeakers([]); setCoPhotoBusy(false); setGuestPhoto(undefined); setPhotoError(false); setDuration("30"); setSessionType("talk")
         }
@@ -366,6 +366,8 @@ export default function CFPPage() {
           </h2>
           {receipt.title && <p className="break-words font-medium">{receipt.title}</p>}
           <p className="text-sm">{zh ? "大会组委会已收到你的提案，无需重复提交。" : "The organizers have received your proposal. No need to submit it again."}</p>
+          {receipt.emailStatus === "sent" && <p className="text-sm">{zh ? "确认邮件已发送至您填写的联系邮箱，请查收。" : "A receipt email has been sent to your contact email address."}</p>}
+          {receipt.emailStatus === "unavailable" && <p className="text-sm">{zh ? "您的提案已保存，但确认邮件暂时无法发送。请保存下方提案编号，无需重复投稿。" : "Your proposal is saved, but we could not confirm the receipt email was sent. Keep the reference below; you do not need to submit again."}</p>}
           <p className="break-all text-sm">{zh ? "提案编号：" : "Proposal reference: "}<code>{receipt.id}</code></p>
         </div>
         <div className="flex flex-wrap gap-2">

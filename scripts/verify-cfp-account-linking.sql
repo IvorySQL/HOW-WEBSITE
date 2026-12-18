@@ -18,6 +18,19 @@ INSERT INTO cfp_intake.guest_proposal_photos(proposal_id, jpeg)
 INSERT INTO public.sessions(id, user_id, title, abstract, type, duration)
   VALUES ('7c98746e-6119-4a8c-8c59-b1827ce26316', '7c98746e-6119-4a8c-8c59-b1827ce26303', 'Already owned', 'Abstract', 'talk', 30);
 
+-- Newest nonblank details fill gaps, without replacing existing profile edits.
+UPDATE public.profiles SET company = 'Saved company', position = ' ', phone = '12345'
+  WHERE id = '7c98746e-6119-4a8c-8c59-b1827ce26301';
+UPDATE public.sessions SET created_at = now() - interval '1 day',
+  proposal_details = '{"has_guest_photo":true,"language":"en","full_name":"Earlier name","company":"Earlier company","position":"Engineer","bio":"English biography"}'
+  WHERE id = '7c98746e-6119-4a8c-8c59-b1827ce26311';
+UPDATE public.sessions SET proposal_details = '{"language":"zh","full_name":"Latest name","company":"New company","bio":"中文简介"}'
+  WHERE id = '7c98746e-6119-4a8c-8c59-b1827ce26312';
+UPDATE public.sessions SET proposal_details = '{"language":"en","full_name":"Unverified name","company":"Unverified company"}'
+  WHERE id = '7c98746e-6119-4a8c-8c59-b1827ce26313';
+UPDATE public.sessions SET proposal_details = '{"language":"en","full_name":"First login name","company":"First company"}'
+  WHERE id = '7c98746e-6119-4a8c-8c59-b1827ce26315';
+
 -- Unconfirmed sign-in cannot claim anything; metadata updates are not sign-ins.
 UPDATE auth.users SET last_sign_in_at = now() WHERE id = '7c98746e-6119-4a8c-8c59-b1827ce26302';
 UPDATE auth.users SET raw_user_meta_data = '{"full_name":"Updated"}' WHERE id = '7c98746e-6119-4a8c-8c59-b1827ce26301';
@@ -35,6 +48,23 @@ INSERT INTO auth.users(id, email, email_confirmed_at, last_sign_in_at, raw_user_
   VALUES ('7c98746e-6119-4a8c-8c59-b1827ce26304', 'first-login@cfp-check.example.test', now(), now(), '{}');
 
 DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.profiles
+    WHERE id = '7c98746e-6119-4a8c-8c59-b1827ce26301'
+      AND full_name = 'Latest name' AND company = 'Saved company' AND position = 'Engineer'
+      AND bio = 'English biography' AND bio_zh = '中文简介' AND phone = '12345'
+      AND avatar_url = 'data:image/jpeg;base64,' || encode(decode('ffd8ff0102ffd9', 'hex'), 'base64')) THEN
+    RAISE EXCEPTION 'Guest details did not fill profile gaps or replaced existing values';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.profiles
+    WHERE id = '7c98746e-6119-4a8c-8c59-b1827ce26304'
+      AND full_name = 'First login name' AND company = 'First company') THEN
+    RAISE EXCEPTION 'Account insertion did not seed the new profile';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.profiles
+    WHERE id = '7c98746e-6119-4a8c-8c59-b1827ce26302'
+      AND (full_name = 'Unverified name' OR company IS NOT NULL)) THEN
+    RAISE EXCEPTION 'Unverified sign-in changed profile details';
+  END IF;
   IF (SELECT count(*) FROM public.sessions WHERE user_id = '7c98746e-6119-4a8c-8c59-b1827ce26301' AND guest_email IS NULL) <> 2 THEN
     RAISE EXCEPTION 'Both matching proposals must be linked';
   END IF;
@@ -55,6 +85,18 @@ DO $$ BEGIN
   END IF;
 END $$;
 
+-- Clearing a field after linking must survive subsequent sign-ins.
+UPDATE public.profiles SET bio = NULL, avatar_url = 'https://example.test/saved.jpg', full_name = 'Saved name'
+  WHERE id = '7c98746e-6119-4a8c-8c59-b1827ce26301';
+UPDATE auth.users SET last_sign_in_at = now() + interval '2 seconds'
+  WHERE id = '7c98746e-6119-4a8c-8c59-b1827ce26301';
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.profiles WHERE id = '7c98746e-6119-4a8c-8c59-b1827ce26301'
+    AND bio IS NULL AND full_name = 'Saved name' AND avatar_url = 'https://example.test/saved.jpg') THEN
+    RAISE EXCEPTION 'Repeated sign-in overwrote profile edits';
+  END IF;
+END $$;
+
 SET LOCAL ROLE authenticated;
 SET LOCAL request.jwt.claim.sub = '7c98746e-6119-4a8c-8c59-b1827ce26301';
 DO $$ BEGIN
@@ -70,4 +112,4 @@ DO $$ BEGIN
 END $$;
 RESET ROLE;
 ROLLBACK;
-SELECT 'PASS verified sign-in linking, multiple proposals, first sign-in, idempotency, photos and private ownership';
+SELECT 'PASS verified sign-in linking, profile seeding, multiple proposals, first sign-in, idempotency, photos and private ownership';
