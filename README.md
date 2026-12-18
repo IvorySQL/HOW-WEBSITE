@@ -251,3 +251,44 @@ Review the local screenshots and verification results before production work.
 Production migration, pushing the branch and deploying require a fresh explicit
 confirmation. Push with `faweizhao26`, not the local machine's other account.
 Keep database verification, browser QA and deployment status distinct.
+
+## Admin email notifications
+
+Apply `supabase/migrations/20261218010000_email_notifications.sql` after the existing
+migrations. Configure these server-only environment variables before sending:
+
+- `RESEND_API_KEY`: a Resend API key with permission to send email.
+- `RESEND_FROM_EMAIL`: a sender on a verified Resend domain, for example
+  `HOW 2027 <notifications@example.com>`.
+- `SITE_URL`: the production HTTPS origin used for `{profile}` links.
+
+The email tab on `/admin/notifications` filters sessions by accepted, confirmed,
+waitlisted, rejected, or pending review status. Each primary, guest primary, or
+co-speaker has a separate selectable entry per session. Withdrawn proposals are
+excluded. Missing or invalid addresses remain visible but cannot be selected.
+Templates support `{title}`, `{name}`, `{email}`, and `{profile}` in the subject
+and plain-text body. The profile link opens `/profile`; it requires sign-in and
+does not grant account access or expose another person's profile. The existing
+in-app notification workflow is available in its own tab.
+
+Preview is required before sending, followed by a final confirmation dialog.
+The server rebuilds the selected recipients and rejects a changed preview. Up to
+1,000 messages can be selected per send; they are sent individually in Resend
+batches of 100. Saved history includes the exact personalized messages, provider
+IDs, and progress. “Sent” means accepted by Resend, not confirmed inbox delivery.
+No delivery webhooks are configured by this feature.
+
+Retry interrupted sends from history instead of composing a duplicate. Retries
+skip saved successful batches and reuse the original payload and Resend
+idempotency keys. A two-minute lease prevents simultaneous sends; retries stop
+23 hours after creation, before Resend's 24-hour idempotency window expires.
+After that, reconcile the job in Resend before creating a new send.
+See [Resend batching](https://resend.com/docs/api-reference/emails/send-batch-emails)
+and [idempotency](https://resend.com/docs/dashboard/emails/idempotency-keys).
+
+Tests: `tests/email-notifications.test.mjs` covers selection, rendering, partial
+failures, and safe retries. `tests/e2e/email-notifications.spec.ts` intercepts the
+email API and checks the UI without sending mail; run it against a local server
+configured with placeholder Supabase values (mock mode). Use Node 22 or newer
+for the repository's TypeScript tests. Production migration and live Resend
+sending still require deployment verification.

@@ -22,12 +22,12 @@ import { Textarea } from "@/components/ui/textarea"
 import { Label } from "@/components/ui/label"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent } from "@/components/ui/card"
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown-menu"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { toast } from "sonner"
-import { CheckCircle, Clock, XCircle, FileText, Video, Eye, Search, Filter, Download, Copy, ExternalLink } from "lucide-react"
+import { CheckCircle, Clock, XCircle, FileText, Video, Eye, Search, Filter, Download, Copy, ExternalLink, Trash2 } from "lucide-react"
 import { unpublishSession } from "@/app/admin/actions/publication"
 import { PublicationActions } from "@/components/admin/publication-actions"
 import { PublicationBadge } from "@/components/admin/publication-badge"
@@ -93,6 +93,7 @@ function AdminSessionsPage({ initialProposal = "" }: { initialProposal?: string 
   const [uploading, setUploading] = useState(false)
   const savingReview = useRef(false)
   const [reviewBusy, setReviewBusy] = useState(false)
+  const [sessionToDelete, setSessionToDelete] = useState<AdminProposal | null>(null)
 
   const loadSessions = useCallback(async () => {
     if (mock) return
@@ -151,6 +152,28 @@ function AdminSessionsPage({ initialProposal = "" }: { initialProposal?: string 
     finally { savingReview.current = false; setReviewBusy(false) }
   }
 
+  async function deleteSession() {
+    if (savingReview.current || !sessionToDelete || sessionToDelete.status !== "rejected") return
+    const id = sessionToDelete.id
+    savingReview.current = true
+    setReviewBusy(true)
+    try {
+      if (!mock) {
+        const { data, error } = await createClient().from("sessions").delete()
+          .eq("id", id).eq("status", "rejected").select("id").maybeSingle()
+        if (error || !data) throw error || new Error("session_not_deleted")
+      }
+      setSessions(prev => prev.filter(session => session.id !== id))
+      setSessionToDelete(null)
+      toast.success(t("议题已删除", "Session deleted"))
+    } catch {
+      toast.error(t("无法删除议题。请刷新页面，确认议题仍为未录取状态后重试。", "Unable to delete session. Refresh the page and check that it is still declined before trying again."))
+    } finally {
+      savingReview.current = false
+      setReviewBusy(false)
+    }
+  }
+
   async function uploadMedia(id: string, file: File, type: "slides" | "video") {
     if (isMockMode()) {
       const fakeUrl = `https://example.com/${type}/${file.name}`
@@ -200,6 +223,23 @@ function AdminSessionsPage({ initialProposal = "" }: { initialProposal?: string 
 
   return (
     <div>
+      <Dialog open={!!sessionToDelete} onOpenChange={(open) => { if (!open && !reviewBusy) setSessionToDelete(null) }}>
+        <DialogContent showCloseButton={!reviewBusy}>
+          <DialogHeader>
+            <DialogTitle>{t("删除议题？", "Delete session?")}</DialogTitle>
+            <DialogDescription>
+              {t("这将永久删除以下未录取议题，此操作无法撤销：", "This will permanently delete the following declined session. This cannot be undone:")}
+            </DialogDescription>
+          </DialogHeader>
+          <p className="break-words font-medium">{sessionToDelete?.title}</p>
+          <DialogFooter>
+            <Button variant="outline" disabled={reviewBusy} onClick={() => setSessionToDelete(null)}>{t("取消", "Cancel")}</Button>
+            <Button variant="destructive" disabled={reviewBusy} onClick={deleteSession}>
+              {reviewBusy ? t("删除中…", "Deleting…") : t("删除议题", "Delete session")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <div className="flex items-center justify-between mb-3">
         <h1 className="text-2xl font-bold">{adminT.sessionProposals[locale]}</h1>
         {mock && <Badge variant="outline" className="text-amber-400 border-amber-800">{adminT.demo[locale]}</Badge>}
@@ -311,6 +351,7 @@ function AdminSessionsPage({ initialProposal = "" }: { initialProposal?: string 
                   </div>
 
                   <div className="flex max-w-full flex-wrap items-center gap-2 lg:max-w-sm lg:shrink-0">
+                    {session.status === "rejected" && <Button size="sm" variant="destructive" disabled={reviewBusy} onClick={() => setSessionToDelete(session)}><Trash2 className="size-4" />{t("删除", "Delete")}</Button>}
                     {(session.status === "approved" || session.status === "confirmed" || session.publication_status === "published") && <Button variant="outline" size="icon" disabled={session.publication_status !== "published"} onClick={() => copySessionUrl(session.id)} aria-label={t("复制公开议题链接", "Copy public session URL")} title={session.publication_status === "published" ? t("复制公开议题链接", "Copy public session URL") : t("发布议题后可复制公开链接", "Publish the session to enable its public link")}><Copy className="size-4" /></Button>}
                     {session.publication_status === "published" && <a href={sessionHref(session.id)} target="_blank" rel="noopener noreferrer" aria-label={t("打开公开议题页面", "Open public session page")} title={t("打开公开议题页面", "Open public session page")} className="rounded-md border p-2"><ExternalLink className="size-4" /></a>}
                     {!mock && (session.status === "approved" || session.status === "confirmed" || session.publication_status === "published") && <PublicationActions
