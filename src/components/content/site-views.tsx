@@ -1,5 +1,6 @@
 import { OutreachLinks, ProgressView, SponsorshipView } from "./outreach-views"
 import { ConferenceFAQ } from "./conference-faq"
+import { CFPSelectionTeam } from "./cfp-selection-team"
 import Link from "next/link"
 import Image from "next/image"
 import { home, schedule as sched } from "@/lib/i18n/translations"
@@ -184,6 +185,7 @@ export function SitePageView({ page, settings, content, locale }: SiteViewProps 
   } : entry
   return (
     <ContentPage page={pageContent} locale={locale} pastConferences={page === "about"} markdownBody={page === "attend"} registrationHref={getRegistrationOptions(settings).href}>
+      {page === "about" && <CFPSelectionTeam locale={locale} />}
       {page === "attend" && <OutreachLinks content={content} locale={locale} />}
       {showContact && <ContentContact email={email} locale={locale} sponsor={page === "attend"} />}
     </ContentPage>
