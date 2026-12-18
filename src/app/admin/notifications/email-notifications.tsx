@@ -27,6 +27,8 @@ async function api<T>(url: string, data?: unknown): Promise<T> {
 function errorText(error: unknown, zh: boolean) {
   const code = error instanceof Error ? error.message : ""
   const messages: Record<string, [string, string]> = {
+    EMAIL_FORBIDDEN: ["管理员登录状态已失效或权限不足，请重新登录管理员账号后重试。", "Your admin session expired or you do not have admin access. Sign in with an administrator account and try again."],
+    EMAIL_ORIGIN_FORBIDDEN: ["请求来源验证失败。请从本站重新打开通知页面；如仍失败，请检查部署的公开网址与代理配置。", "The request origin could not be verified. Reopen notifications on this site. If this continues, check the deployment’s public URL and proxy configuration."],
     EMAIL_NOT_CONFIGURED: ["邮件服务尚未配置。请设置 RESEND_API_KEY 和 RESEND_FROM_EMAIL。", "Email is not configured. Set RESEND_API_KEY and RESEND_FROM_EMAIL."],
     EMAIL_PREVIEW_CHANGED: ["收件人或议题信息已变化，请刷新名单并重新预览。", "Recipient or session details changed. Refresh the list and preview again."],
     EMAIL_RECIPIENTS_CHANGED: ["所选收件人已变化或缺少邮箱，请刷新名单。", "Selected recipients changed or have no valid email. Refresh the list."],

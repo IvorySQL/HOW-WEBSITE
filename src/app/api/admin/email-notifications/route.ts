@@ -4,6 +4,7 @@ import { requireAdmin, AdminAuthorizationError } from "@/lib/auth/require-admin"
 import { createServerSupabase } from "@/lib/supabase/server"
 import { loadAdminProposals } from "@/lib/admin/proposals"
 import { siteOrigin } from "@/lib/seo/metadata"
+import { isSameOriginMutation } from "@/lib/auth/request-origin"
 import { emailDraftSchema, emailFilterSchema, sessionRecipients, renderEmails } from "@/lib/email-notifications/shared"
 import type { EmailHistory, EmailPayload } from "@/lib/email-notifications/shared"
 import { deliverEmailJob, EmailDeliveryError } from "@/lib/email-notifications/delivery"
@@ -49,7 +50,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     // Reject cross-site cookie-authenticated mutations before doing any work.
-    if (request.headers.get("origin") !== new URL(request.url).origin) return respond({ error: "EMAIL_FORBIDDEN" }, 403)
+    if (!isSameOriginMutation(request, process.env.SITE_URL)) return respond({ error: "EMAIL_ORIGIN_FORBIDDEN" }, 403)
     await requireAdmin()
     if (Number(request.headers.get("content-length")) > 150000) return respond({ error: "EMAIL_INVALID_REQUEST" }, 413)
     const raw = await request.text()
