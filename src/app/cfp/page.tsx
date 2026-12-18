@@ -346,11 +346,12 @@ export default function CFPPage() {
   )
 
   return (
-    <div className="max-w-3xl mx-auto px-4 py-8 sm:px-6 sm:py-12 lg:px-8">
+    <div className={`mx-auto px-4 py-8 sm:px-6 sm:py-12 lg:px-8 ${guide ? "grid max-w-7xl items-start gap-8 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:gap-10" : "max-w-3xl"}`}>
+      <div className="min-w-0">
       <header className="mb-5 space-y-3">
         <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
           <h1 className="text-3xl font-bold sm:text-4xl">{cfp.title[locale]}</h1>
-          {guide && <a href={`#${cfpGuideId}`} className="inline-flex min-h-9 items-center gap-1.5 text-sm font-medium text-emerald-700 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 dark:text-emerald-400">
+          {guide && <a href={`#${cfpGuideId}`} className="inline-flex min-h-9 items-center gap-1.5 text-sm font-medium text-emerald-700 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 lg:hidden dark:text-emerald-400">
             {zh ? "查看征稿说明" : "Read the CFP guide"}<ArrowDown className="size-4 shrink-0" aria-hidden="true" />
           </a>}
         </div>
@@ -550,11 +551,14 @@ export default function CFPPage() {
           )}
         </TabsContent>
       </Tabs>}
-      {guide && <CFPPolicyGuide guide={guide} locale={locale}>
-        {policyState === "open" && !receipt && <Button type="button" variant="link" className="min-h-9 px-0 text-emerald-700 dark:text-emerald-400" aria-controls={submissionPanelId} disabled={submitting} onClick={goToSubmission}>
+      </div>
+      {guide && <aside aria-label={zh ? "征稿说明" : "CFP guide"} className="min-w-0 rounded-xl border bg-card p-5 sm:p-6 lg:sticky lg:top-24 lg:max-h-[calc(100dvh-8rem)] lg:overflow-y-auto lg:overscroll-contain">
+        <CFPPolicyGuide guide={guide} locale={locale} className="">
+        {policyState === "open" && !receipt && <Button type="button" variant="link" className="min-h-9 px-0 text-emerald-700 lg:hidden dark:text-emerald-400" aria-controls={submissionPanelId} disabled={submitting} onClick={goToSubmission}>
           <ArrowUp aria-hidden="true" />{zh ? "返回投稿表单" : "Back to the submission form"}
         </Button>}
-      </CFPPolicyGuide>}
+        </CFPPolicyGuide>
+      </aside>}
     </div>
   )
 }
