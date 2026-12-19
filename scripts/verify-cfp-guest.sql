@@ -22,11 +22,29 @@ DECLARE
       "company":"Community","position":"Developer","bio":"Speaker bio","photo_url":null}
   }';
   ref uuid;
+  mail jsonb;
 BEGIN
   ref := public.submit_guest_cfp(proposal);
   IF ref <> (proposal->>'requestId')::uuid OR public.submit_guest_cfp(proposal) <> ref THEN
     RAISE EXCEPTION 'guest receipt should be idempotent';
   END IF;
+
+  mail := public.read_guest_cfp_receipt(proposal);
+  IF mail->>'id' IS DISTINCT FROM ref::text
+    OR mail->>'email' IS DISTINCT FROM proposal->>'email'
+    OR mail->>'name' IS DISTINCT FROM proposal->'proposalDetails'->>'full_name'
+    OR mail->>'title' IS DISTINCT FROM proposal->>'title' THEN
+    RAISE EXCEPTION 'Receipt must contain only matching saved guest details';
+  END IF;
+  IF public.read_guest_cfp_receipt(proposal || '{"requestId":"7b98746e-6119-4a8c-8c59-b1827ce26399"}') IS NOT NULL THEN
+    RAISE EXCEPTION 'Receipt lookup must not create a submission';
+  END IF;
+  BEGIN
+    PERFORM public.read_guest_cfp_receipt(proposal || '{"email":"other@example.test"}');
+    RAISE EXCEPTION 'A guessed proposal ID must not reveal receipt details';
+  EXCEPTION WHEN invalid_parameter_value THEN
+    IF SQLERRM <> 'cfp_guest_conflict' THEN RAISE; END IF;
+  END;
 
   BEGIN
     PERFORM public.submit_guest_cfp(proposal || '{"title":"Changed title"}');

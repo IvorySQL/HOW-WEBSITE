@@ -44,6 +44,7 @@ test("admin proposal reads follow a stable cursor past the row limit", async () 
     auth: { autoRefreshToken: false, persistSession: false },
     global: { fetch: async input => {
       const { searchParams } = new URL(input)
+      assert.equal(searchParams.get("withdrawn_at"), "is.null")
       assert.equal(searchParams.get("limit"), "1000")
       assert.equal(searchParams.get("order"), "created_at.desc,id.asc")
       if (calls === 1) assert.ok(searchParams.get("or")?.includes("id.gt.0999"))
@@ -54,4 +55,55 @@ test("admin proposal reads follow a stable cursor past the row limit", async () 
   const rows = await loadAdminProposals(client)
   assert.equal(rows.length, 1001)
   assert.equal(rows.at(-1).id, "1000")
+})
+
+test("admin proposals attach account emails by owner and keep guest contacts separate", async () => {
+  let reads = 0
+  let lookups = 0
+  const client = createClient("https://db.example.test", "test-key", {
+    auth: { autoRefreshToken: false, persistSession: false },
+    global: { fetch: async (input, options) => {
+      if (new URL(input).pathname.endsWith("/rpc/admin_proposal_account_emails")) {
+        lookups++
+        assert.deepEqual(JSON.parse(options.body), { p_user_ids: [member.user_id] })
+        return Response.json([{ user_id: member.user_id, email: "member@example.test" }])
+      }
+      return Response.json(reads++ === 0 ? [guest, member, { ...member, id: "p3" }] : [])
+    } },
+  })
+  const rows = await loadAdminProposals(client)
+  assert.equal(lookups, 1)
+  assert.equal(rows[0].account_email, null)
+  assert.equal(rows[0].guest_email, guest.guest_email)
+  assert.equal(rows[1].account_email, "member@example.test")
+  assert.equal(rows[2].account_email, "member@example.test")
+})
+
+test("failed account email lookup is reported instead of silently showing missing contacts", async () => {
+  const client = createClient("https://db.example.test", "test-key", {
+    auth: { autoRefreshToken: false, persistSession: false },
+    global: { fetch: async input => new URL(input).pathname.includes("/rpc/")
+      ? Response.json({ message: "administrator access required" }, { status: 403 })
+      : Response.json([member]) },
+  })
+  await assert.rejects(loadAdminProposals(client), /proposal_email_load_failed/)
+})
+
+test("session publication uses the CFP primary speaker rather than a legacy assignment or co-speaker", async () => {
+  let reads = 0
+  const primary = { id: "actual-primary", name: "Submitter", publication_status: "draft" }
+  const client = createClient("https://db.example.test", "test-key", {
+    auth: { autoRefreshToken: false, persistSession: false },
+    global: { fetch: async input => {
+      assert.ok(new URL(input).searchParams.get("select").includes("cfp_session_speakers"))
+      return Response.json(reads++ === 0 ? [{ ...guest, speaker_id: "legacy-selection", cfp_session_speakers: [
+        { position: 1, speaker: { id: "co", name: "Co-speaker", publication_status: "published" } },
+        { position: 0, speaker: primary },
+      ] }] : [])
+    } },
+  })
+  const [proposal] = await loadAdminProposals(client)
+  assert.deepEqual(proposal.primary_speaker, primary)
+  assert.equal(proposal.primary_speaker.publication_status, "draft")
+  assert.equal(proposal.cfp_session_speakers, undefined)
 })

@@ -1,5 +1,2 @@
-import EmailRequestForm from "../email-request-form"
-
-export default function ResendConfirmationPage() {
-  return <EmailRequestForm kind="confirmation" />
-}
+// Older email links now lead to passwordless sign-in.
+export { default } from "../login/page"

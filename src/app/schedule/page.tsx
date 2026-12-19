@@ -3,6 +3,8 @@ import { pageMetadata } from "@/lib/seo/page-metadata"
 
 export function generateMetadata() { return pageMetadata("/schedule") }
 import Image from "next/image"
+import Link from "next/link"
+import { sessionHref } from "@/lib/content/session-details"
 import { ChevronDown, Clock, Coffee, MapPin, User } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -59,6 +61,7 @@ function ScheduleSlot({ slot, locale }: { slot: AgendaReleaseSlot; locale: Local
         <ChevronDown className="mt-1 size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
       </summary>
       <div className="space-y-4 border-t px-4 py-4">
+        <Link href={sessionHref(session.id)} className="text-sm underline underline-offset-4">{locale === "zh" ? "查看完整议题及讲者介绍" : "View full session and speaker details"}</Link>
         <p className="whitespace-pre-line text-sm leading-relaxed text-muted-foreground">{locale === "zh" ? session.abstract_zh || session.abstract : session.abstract}</p>
         <div className="flex gap-3">
           {speaker.avatar_url && <div className="relative size-12 shrink-0 overflow-hidden rounded-full"><Image src={speaker.avatar_url} alt={name || speaker.name} fill unoptimized className="object-cover" /></div>}

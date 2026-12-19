@@ -26,7 +26,7 @@ function text(tree) {
   return tree && typeof tree === "object" ? text(tree.props?.children) : typeof tree === "string" ? tree : ""
 }
 
-function mount({ guest = false, loseFirst = true, storage = new Map() } = {}) {
+function mount({ guest = false, loseFirst = true, storage = new Map(), speaker = null } = {}) {
   const states = [], refs = [], effects = [], transitions = [], calls = []
   const jumps = []
   let stateIndex = 0, refIndex = 0, now = beforeDeadline, initial = true
@@ -57,7 +57,12 @@ function mount({ guest = false, loseFirst = true, storage = new Map() } = {}) {
     "@/lib/auth/watch-auth-user": { watchAuthUser },
     "@/lib/cfp/settings": { cfpDurationOptions, getCFPState: policy => getCFPState(policy, now), getCFPGuide },
     "@/components/content/cfp-policy-summary": { CFPPolicyStatus: "CFPPolicyStatus", CFPPolicyGuide: "CFPPolicyGuide", cfpGuideId: "cfp-guide" },
-    "@/lib/cfp/service": { CFPError, parseProposalInput, parseGuestProposalInput, loadCFPData: async () => ({ user: owner, sessions: [], policy }) },
+    "next/image": { default: "Image" },
+    "@/lib/cfp/guest-photo": { prepareGuestPhoto: async () => "/9j/AQL/2Q==" },
+    "@/lib/cfp/service": { CFPError, parseProposalInput, parseGuestProposalInput,
+      ownedProposalPhoto: () => true,
+      uploadProposalPhoto: async () => "https://db.example.test/new-photo.jpg",
+      loadCFPData: async () => ({ user: owner, sessions: [], policy, speaker }) },
     "@/lib/supabase/client": { createClient: () => ({ auth: { getUser: async () => ({ data: { user: owner }, error: null }), getSession: async () => ({ data: { session: owner ? { user: owner } : null }, error: null }), onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }) } }) },
     "./actions": {
       submitCFP: async values => ({ success: true, data: { id: submit(values), title: "Original proposal", title_zh: null, abstract: "Original abstract", abstract_zh: null, duration: 30, type: "talk", status: "pending" } }),
@@ -75,6 +80,36 @@ function mount({ guest = false, loseFirst = true, storage = new Map() } = {}) {
   render(); effects.forEach(effect => effect())
   return { render, calls, jumps, settle: async () => { await Promise.all(transitions); await flush() } }
 }
+
+test("registered speaker details and photo start from the profile and submit edited values", async () => {
+  const speaker = { full_name: "Profile Name", company: "Profile Company", position: "Engineer", bio: "English bio", bio_zh: "中文简介", avatar_url: "https://db.example.test/profile.jpg" }
+  const h = mount({ loseFirst: false, speaker })
+  await h.settle()
+  let tree = h.render()
+  for (const [id, value] of [["cfp-full_name", speaker.full_name], ["cfp-company", speaker.company], ["cfp-position", speaker.position], ["cfp-bio", speaker.bio]]) {
+    assert.equal(nodes(tree).find(node => node.props.id === id).props.value, value)
+  }
+  assert.equal(nodes(tree).find(node => node.type === "Image").props.src, speaker.avatar_url)
+  nodes(tree).find(node => node.props.id === "cfp-language").props.onChange({ target: { value: "zh" } })
+  assert.equal(nodes(h.render()).find(node => node.props.id === "cfp-bio").props.value, speaker.bio_zh)
+  await fill(h)
+  tree = h.render()
+  nodes(tree).find(node => node.type === "form").props.onSubmit({ preventDefault() {} })
+  await h.settle()
+  assert.equal(h.calls[0].proposalDetails.full_name, "QA Speaker")
+  assert.equal(h.calls[0].proposalDetails.photo_url, speaker.avatar_url)
+})
+
+for (const guest of [false, true]) test(`${guest ? "guest" : "registered"} speaker can preview and remove an uploaded photo`, async () => {
+  const h = mount({ guest, loseFirst: false })
+  await h.settle()
+  nodes(h.render()).find(node => node.props.id === "cfp-photo").props.onChange({ target: { files: [{}], value: "photo.jpg" } })
+  await h.settle()
+  const tree = h.render()
+  assert.equal(nodes(tree).find(node => node.type === "Image").props.src, guest ? "data:image/jpeg;base64,/9j/AQL/2Q==" : "https://db.example.test/new-photo.jpg")
+  nodes(tree).find(node => node.type === "Button" && text(node).includes("Remove photo")).props.onClick()
+  assert.equal(nodes(h.render()).some(node => node.type === "Image"), false)
+})
 
 async function fill(h, guest = false) {
   await h.settle()
@@ -173,3 +208,41 @@ test("a guest can check and recover the same proposal even when the CFP has just
   assert.equal(h.calls[1].requestId, h.calls[0].requestId)
   assert.ok(text(h.render()).includes(h.calls[0].requestId))
 })
+
+for (const entry of ["tab", "receipt button", "tab after refresh"]) {
+  test(`registered speakers can submit a second proposal via ${entry}`, async () => {
+    const storage = new Map()
+    let h = mount({ loseFirst: false, storage })
+    await fill(h)
+    nodes(h.render()).find(node => node.type === "form").props.onSubmit({ preventDefault() {} })
+    await h.settle()
+    const firstId = h.calls[0].requestId
+    assert.ok(text(h.render()).includes("Proposal submitted successfully"))
+    if (entry === "tab after refresh") {
+      h = mount({ loseFirst: false, storage })
+      await h.settle()
+    }
+    const tree = h.render()
+    if (entry === "receipt button") {
+      nodes(tree).find(node => node.type === "Button" && text(node).includes("Submit another proposal")).props.onClick()
+    } else {
+      const trigger = nodes(tree).find(node => node.type === "TabsTrigger" && node.props.value === "new")
+      assert.equal(trigger.props.disabled, false)
+      nodes(tree).find(node => node.type === "Tabs").props.onValueChange("new")
+    }
+    assert.equal(storage.has("how.cfp.receipt.v1"), false)
+    await fill(h)
+    nodes(h.render()).find(node => node.props.id === "title").props.onChange({ target: { value: "Second proposal" } })
+    nodes(h.render()).find(node => node.type === "form").props.onSubmit({ preventDefault() {} })
+    await h.settle()
+    const second = h.calls.at(-1)
+    assert.notEqual(second.requestId, firstId)
+    assert.equal(second.expectedUserId, user.id)
+    assert.equal(second.title, "Second proposal")
+    assert.ok(text(h.render()).includes(second.requestId))
+    if (entry !== "tab after refresh") {
+      assert.equal(h.calls.length, 2)
+      assert.equal(nodes(h.render()).filter(node => node.type === "Card").length, 2)
+    }
+  })
+}

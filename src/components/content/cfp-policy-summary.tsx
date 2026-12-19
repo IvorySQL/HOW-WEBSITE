@@ -17,10 +17,10 @@ export function CFPPolicyStatus({ policy, locale }: { policy: CFPPolicy; locale:
   </div>
 }
 
-export function CFPPolicyGuide({ guide, locale, children }: { guide: NonNullable<ReturnType<typeof getCFPGuide>>; locale: "en" | "zh"; children?: ReactNode }) {
+export function CFPPolicyGuide({ guide, locale, children, className = "mt-8 border-t pt-6 sm:mt-10 sm:pt-8" }: { guide: NonNullable<ReturnType<typeof getCFPGuide>>; locale: "en" | "zh"; children?: ReactNode; className?: string }) {
   const { intro, requirements, reviewNotes, contactEmail } = guide
   const headingId = `${cfpGuideId}-heading`
-  return <section id={cfpGuideId} aria-labelledby={headingId} tabIndex={-1} className="mt-8 scroll-mt-24 space-y-5 border-t pt-6 sm:mt-10 sm:pt-8">
+  return <section id={cfpGuideId} aria-labelledby={headingId} tabIndex={-1} className={`scroll-mt-24 space-y-5 ${className}`}>
     <h2 id={headingId} className="text-xl font-semibold">{locale === "zh" ? "征稿说明" : "CFP guide"}</h2>
     {intro && <ContentMarkdown text={intro} nested />}
     {requirements && <div className="space-y-3 border-t pt-5">

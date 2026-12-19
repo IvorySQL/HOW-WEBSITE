@@ -57,6 +57,7 @@ export function mountAccountScreen(kind, options = {}) {
     "@/lib/auth/watch-auth-user": { watchAuthUser },
     "@/lib/auth/prepare-account-request": { prepareAccountRequest, AccountRequestError },
     "@/lib/profile/data": {
+      confirmOwnSession: options.confirmSession ?? (async () => { throw Error("Unexpected confirmation") }),
       loadProfileData: options.loadProfile ?? (async (_db,id) => ({ profile: profile(id), sessions: [], registrations: [] })),
       saveProfile: options.saveProfile ?? (async (_db,id,fields) => ({ ...profile(id), ...fields })),
       uploadProfileAvatar: async () => { throw Error("Unexpected upload") }, updateOwnRegistration: async () => { throw Error("Unexpected registration mutation") },

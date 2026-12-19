@@ -1,5 +1,7 @@
 "use client"
 
+import { CoSpeakersDetails } from "@/components/cfp/co-speakers-details"
+import { PendingProposalActions } from "@/components/cfp/pending-proposal-actions"
 import { useLocale } from "@/lib/i18n/provider"
 import { useRegistrationHref } from "@/lib/registration/link-provider"
 
@@ -25,12 +27,13 @@ import {
 } from "lucide-react"
 import type { Profile } from "@/lib/db/schema"
 import type { RegistrationRecord } from "@/lib/admin/data"
-import { loadProfileData, saveProfile, updateOwnRegistration, uploadProfileAvatar, type ProfileSession } from "@/lib/profile/data"
+import { confirmOwnSession, loadProfileData, saveProfile, updateOwnRegistration, uploadProfileAvatar, type ProfileSession } from "@/lib/profile/data"
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog"
 
 function statusBadge(status: string, locale: "en" | "zh") {
   switch (status) {
     case "pending": return <Badge variant="secondary">{cfpT.pending[locale]}</Badge>
+    case "confirmed": return <Badge className="border-cyan-300 bg-cyan-100 text-cyan-900 dark:border-cyan-700 dark:bg-cyan-950 dark:text-cyan-200">{cfpT.confirmed[locale]}</Badge>
     case "approved": return <Badge className="bg-emerald-100 text-emerald-900 border-emerald-200 dark:bg-emerald-900/50 dark:text-emerald-200 dark:border-emerald-800">{cfpT.approved[locale]}</Badge>
     case "waitlisted": return <Badge className="border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">{cfpT.waitlisted[locale]}</Badge>
     case "rejected": return <Badge variant="outline" className="bg-red-100 text-red-900 border-red-200 dark:bg-red-950 dark:text-red-200 dark:border-red-800">{cfpT.rejected[locale]}</Badge>
@@ -64,6 +67,7 @@ export default function ProfilePage() {
 
   const [fullName, setFullName] = useState("")
   const [company, setCompany] = useState("")
+  const [position, setPosition] = useState("")
   const [bio, setBio] = useState("")
   const [bioZh, setBioZh] = useState("")
   const [phone, setPhone] = useState("")
@@ -86,6 +90,7 @@ export default function ProfilePage() {
       setProfile(data.profile)
       setFullName(data.profile.full_name || "")
       setCompany(data.profile.company || "")
+      setPosition(data.profile.position || "")
       setBio(data.profile.bio || "")
       setBioZh(data.profile.bio_zh || "")
       setPhone(data.profile.phone || "")
@@ -110,7 +115,7 @@ export default function ProfilePage() {
       clearTimeout(timer)
       mutationInFlight.current = false
       setUser(null); setProfile(null); setSessions([]); setRegistrations([])
-      setFullName(""); setCompany(""); setBio(""); setBioZh(""); setPhone(""); setWechat(""); setAvatarUrl("")
+      setFullName(""); setCompany(""); setPosition(""); setBio(""); setBioZh(""); setPhone(""); setWechat(""); setAvatarUrl("")
       setEditing(false); setSaving(false); setUploading(false); setUpdating(false)
       setSaveError(false); setRegistrationError(false); setConfirmRegistration(null); setCopied(false); setLoadError(false)
       setLoading(Boolean(next))
@@ -147,6 +152,7 @@ export default function ProfilePage() {
       const saved = await saveProfile(createClient(), user.id, {
       full_name: fullName,
       company: company || null,
+      position: position || null,
       bio: bio || null,
       bio_zh: bioZh || null,
       phone: phone || null,
@@ -158,6 +164,23 @@ export default function ProfilePage() {
       setEditing(false)
     } catch { if (version === identity.current.version) setSaveError(true) }
     finally { if (version === identity.current.version) { mutationInFlight.current = false; setSaving(false) } }
+  }
+
+  async function confirmAttendance(sessionId: string) {
+    if (!user || mutationInFlight.current) return
+    mutationInFlight.current = true
+    setUpdating(true)
+    const version = identity.current.version
+    try {
+      const saved = await confirmOwnSession(createClient(), user.id, sessionId)
+      if (version !== identity.current.version) return
+      setSessions(current => current.map(session => session.id === saved.id ? { ...session, status: saved.status } : session))
+      toast.success(locale === "zh" ? "已确认出席并演讲" : "Your attendance and presentation are confirmed")
+    } catch {
+      if (version === identity.current.version) toast.error(locale === "zh" ? "无法确认，请刷新议题状态后重试。" : "Could not confirm. Refresh your session status and try again.")
+    } finally {
+      if (version === identity.current.version) { mutationInFlight.current = false; setUpdating(false) }
+    }
   }
 
   async function handleLogout() {
@@ -294,6 +317,7 @@ export default function ProfilePage() {
                   <span className="text-zinc-300 ml-auto">{company}</span>
                 </div>
               )}
+              {position && <div className="flex items-center gap-3 text-sm"><span className="text-zinc-400">{locale === "zh" ? "职位" : "Job title"}:</span><span className="text-zinc-300 ml-auto">{position}</span></div>}
             </CardContent>
           </Card>
 
@@ -321,6 +345,7 @@ export default function ProfilePage() {
                   <div className="space-y-2"><Label>{locale === "zh" ? "微信" : "WeChat"}</Label><Input value={wechat} onChange={e => setWechat(e.target.value)} /></div>
                 </div>
                 <div className="space-y-2"><Label>{locale === "zh" ? "公司" : "Company"}</Label><Input value={company} onChange={e => setCompany(e.target.value)} /></div>
+                <div className="space-y-2"><Label htmlFor="profile-position">{locale === "zh" ? "职位" : "Job title"}</Label><Input id="profile-position" value={position} onChange={e => setPosition(e.target.value)} maxLength={200} autoComplete="organization-title" /></div>
                 <div className="space-y-2"><Label>{locale === "zh" ? "个人简介 (EN)" : "Bio (EN)"}</Label><Textarea value={bio} onChange={e => setBio(e.target.value)} rows={3} /></div>
                 <div className="space-y-2"><Label>{locale === "zh" ? "个人简介 (中文)" : "Bio (中文)"}</Label><Textarea value={bioZh} onChange={e => setBioZh(e.target.value)} rows={3} /></div>
                 </fieldset>
@@ -369,10 +394,18 @@ export default function ProfilePage() {
                           <div className="flex items-start justify-between gap-3">
                             <div className="min-w-0">
                               <div className="flex items-center gap-2 mb-1">
-                                {statusBadge(s.status, locale)}
+                                {s.withdrawn_at ? <Badge variant="outline">{locale === "zh" ? "已撤回" : "Withdrawn"}</Badge> : statusBadge(s.status, locale)}
                                 <span className="text-xs text-muted-foreground">{s.duration}min · {s.type}</span>
                               </div>
                               <h4 className="text-sm font-medium text-white">{s.title}</h4>
+                              <CoSpeakersDetails speakers={s.co_speakers} locale={locale} />
+                              {user && <PendingProposalActions key={`${user.id}:${s.id}`} proposal={s} ownerId={user.id} locale={locale} onSaved={saved => {
+                                if (identity.current.userId === user.id) setSessions(current => current.map(row => row.id === saved.id ? saved : row))
+                              }} />}
+                              {s.status === "approved" && <div className="mt-3 space-y-2">
+                                <p className="text-xs text-muted-foreground">{locale === "zh" ? "提案已录取，请确认你将出席并进行演讲。" : "Your proposal is accepted. Please confirm you will attend and deliver this session."}</p>
+                                <Button size="sm" disabled={busy} onClick={() => confirmAttendance(s.id)}>{locale === "zh" ? "确认出席并演讲" : "Confirm attendance and presentation"}</Button>
+                              </div>}
                               {s.admin_feedback && (
                                 <p className="text-xs text-muted-foreground mt-2 italic">&quot;{s.admin_feedback}&quot;</p>
                               )}

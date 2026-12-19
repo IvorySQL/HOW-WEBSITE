@@ -231,14 +231,93 @@ application path. Local review in this workflow uses ego-lite instead.
 
 ## Production Boundary
 
-Account email requests live at `/auth/forgot-password` and
-`/auth/resend-confirmation`. Add the deployed site's `/auth/callback` and
-`/auth/confirm` URLs to Supabase Auth's redirect allowlist. Keep PKCE emails in
-the browser that requested them. The native password reset page is
-`/auth/reset-password`; callback failures do not authorize it using an old session.
+Sign-in and account creation use Supabase email magic links (`signInWithOtp`) or
+Google at `/auth/login`. Existing `/auth/register`, `/auth/forgot-password`, and
+`/auth/resend-confirmation` links open the same passwordless form. The old password
+signup API returns 410. Email requests pass through `/api/auth/magic-link` to
+record privacy consent and preserve the browser's PKCE challenge.
+
+Enable Email sign-in, new user signups, and Google in the site's Supabase project.
+Add each deployed site's `/auth/callback` URL to the Auth redirect allowlist.
+The Magic Link and Confirm Signup email templates should contain
+`{{ .ConfirmationURL }}` so both existing and new users receive a clickable link.
+Open PKCE email links in the browser that requested them. The callback also
+supports `token_hash` with `type=magiclink` or `type=email` for custom templates.
+The legacy password reset callback remains available for previously sent emails.
+Real email delivery and Google provider configuration require a deployed smoke test.
 See `docs/STATUS.md` for current release status and remaining verification gaps.
 
 Review the local screenshots and verification results before production work.
 Production migration, pushing the branch and deploying require a fresh explicit
 confirmation. Push with `faweizhao26`, not the local machine's other account.
 Keep database verification, browser QA and deployment status distinct.
+
+## Admin email notifications
+
+Apply `supabase/migrations/20261218010000_email_notifications.sql` after the existing
+migrations. Configure these server-only environment variables before sending:
+
+- `RESEND_API_KEY`: a Resend API key with permission to send email.
+- `RESEND_FROM_EMAIL`: a sender on a verified Resend domain, for example
+  `HOW 2027 <notifications@example.com>`.
+- `SITE_URL`: the production HTTPS origin used for `{profile}` links.
+
+The email tab on `/admin/notifications` filters sessions by accepted, confirmed,
+waitlisted, rejected, or pending review status. Each primary, guest primary, or
+co-speaker has a separate selectable entry per session. Withdrawn proposals are
+excluded. Missing or invalid addresses remain visible but cannot be selected.
+Templates support `{title}`, `{name}`, `{email}`, and `{profile}` in the subject
+and plain-text body. The profile link opens `/profile`; it requires sign-in and
+does not grant account access or expose another person's profile. The existing
+in-app notification workflow is available in its own tab.
+
+Preview is required before sending, followed by a final confirmation dialog.
+The server rebuilds the selected recipients and rejects a changed preview. Up to
+1,000 messages can be selected per send; they are sent individually in Resend
+batches of 100. Saved history includes the exact personalized messages, provider
+IDs, and progress. “Sent” means accepted by Resend, not confirmed inbox delivery.
+No delivery webhooks are configured by this feature.
+
+Retry interrupted sends from history instead of composing a duplicate. Retries
+skip saved successful batches and reuse the original payload and Resend
+idempotency keys. A two-minute lease prevents simultaneous sends; retries stop
+23 hours after creation, before Resend's 24-hour idempotency window expires.
+After that, reconcile the job in Resend before creating a new send.
+See [Resend batching](https://resend.com/docs/api-reference/emails/send-batch-emails)
+and [idempotency](https://resend.com/docs/dashboard/emails/idempotency-keys).
+
+Tests: `tests/email-notifications.test.mjs` covers selection, rendering, partial
+failures, and safe retries. `tests/e2e/email-notifications.spec.ts` intercepts the
+email API and checks the UI without sending mail; run it against a local server
+configured with placeholder Supabase values (mock mode). Use Node 22 or newer
+for the repository's TypeScript tests. Production migration and live Resend
+sending still require deployment verification.
+
+Guest CFP submissions send an automatic receipt to the submitted contact email
+using `RESEND_API_KEY` and `RESEND_FROM_EMAIL`. Apply
+`supabase/migrations/20261218020000_guest_cfp_receipt.sql` before deploying this
+feature. The receipt uses the saved speaker name, proposal title and contact
+email, and links to `https://ivorysql.io/profile`. It is sent only after the
+proposal is saved; co-speakers and signed-in submissions do not receive this
+automatic guest receipt. Email failures do not undo the proposal, and the success
+screen explains when email sending could not be confirmed.
+
+Receipt requests reuse a proposal-specific Resend idempotency key. Temporary
+failures are retried up to three attempts. The database verifies the full matching
+submission before releasing receipt details, and suppresses receipts for reviewed
+or withdrawn proposals and retries more than 23 hours after submission, keeping
+retries inside Resend's 24-hour duplicate-protection window. This is an immediate
+send with bounded retries, not a background email queue. If all attempts fail,
+server logs record `guest_cfp_receipt_failed` with the proposal ID and a safe error
+code; an administrator can follow up through email notifications.
+
+Apply `supabase/migrations/20261218030000_guest_cfp_profile_on_signin.sql` to fill
+empty profile fields when verified sign-in claims matching guest submissions.
+The newest nonblank guest values supply name, organization, job title, and the
+appropriate English/Chinese biography. Stored guest JPEGs become profile avatar
+data URLs. Existing profile values are preserved; an email-address default name
+is treated as a placeholder. This runs only for newly linked guest submissions,
+not proposals already linked before the migration. Later sign-ins do not restore
+fields the user has cleared. Verify against a migrated test database with
+`psql "$TEST_DATABASE_URL" -f scripts/verify-cfp-account-linking.sql`; the script
+rolls back its fixtures.

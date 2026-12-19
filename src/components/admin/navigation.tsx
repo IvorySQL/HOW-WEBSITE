@@ -9,7 +9,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { admin, type Locale } from "@/lib/i18n/translations"
 
-const labels = { ...admin, notifications: { zh: "站内通知", en: "Notifications" } }
+const labels = { ...admin, notifications: { zh: "通知管理", en: "Notifications" } }
 
 const navItems = [
   { href: "/admin", icon: LayoutDashboard, key: "dashboard" },

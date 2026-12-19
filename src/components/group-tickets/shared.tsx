@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react"
 import Link from "next/link"
-import { LogIn, RefreshCw, UserPlus } from "lucide-react"
+import { LogIn, RefreshCw } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Label } from "@/components/ui/label"
@@ -62,10 +62,9 @@ export function ErrorNotice({ error, retry }: { error: unknown; retry?: () => vo
 export function AuthPrompt({ redirect }: { redirect: string }) {
   const locale = useLocale()
   return <div className="space-y-4 border-y border-border py-6">
-    <p className="text-sm text-muted-foreground">{text(locale, "请使用本人账号登录后继续。每位参会人需自行登录并领取名额，不会自动创建账号。", "Sign in with your own account to continue. Each attendee must sign in and claim their seat; accounts are never created automatically.")}</p>
+    <p className="text-sm text-muted-foreground">{text(locale, "请使用本人的邮箱登录链接或 Google 账号登录，然后领取名额。", "Sign in with your own email magic link or Google account, then claim your seat.")}</p>
     <div className="flex flex-wrap gap-3">
       <Button nativeButton={false} render={<Link href={`/auth/login?redirect=${encodeURIComponent(redirect)}`} />}><LogIn />{text(locale, "登录", "Sign in")}</Button>
-      <Button variant="outline" nativeButton={false} render={<Link href={`/auth/register?redirect=${encodeURIComponent(redirect)}`} />}><UserPlus />{text(locale, "注册账号", "Create account")}</Button>
     </div>
   </div>
 }

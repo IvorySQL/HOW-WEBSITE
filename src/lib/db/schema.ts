@@ -98,6 +98,7 @@ export type Profile = {
   id: string
   full_name: string
   company: string | null
+  position: string | null
   bio: string | null
   bio_zh: string | null
   avatar_url: string | null
@@ -110,7 +111,7 @@ export type Profile = {
 export type ProfileInsert = Omit<Profile, "created_at">
 export type ProfileUpdate = Partial<Omit<Profile, "id" | "created_at">>
 
-export type ProposalReviewStatus = "pending" | "approved" | "waitlisted" | "rejected"
+export type ProposalReviewStatus = "pending" | "approved" | "confirmed" | "waitlisted" | "rejected"
 export type ProposalDecision = Exclude<ProposalReviewStatus, "pending">
 
 export type Session = PublicationMetadata & {

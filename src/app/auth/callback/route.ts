@@ -13,11 +13,11 @@ export async function GET(request: Request) {
   const tokenHash = searchParams.get("token_hash")
   const type = searchParams.get("type")
 
-  if (code || (tokenHash && (type === "signup" || type === "recovery"))) {
+  if (code || (tokenHash && (type === "signup" || type === "recovery" || type === "magiclink" || type === "email"))) {
     try {
       const supabase = await createServerSupabase({ writeCookies: true })
       const result = code ? await supabase.auth.exchangeCodeForSession(code)
-        : await supabase.auth.verifyOtp({ token_hash: tokenHash!, type: type as "signup" | "recovery" })
+        : await supabase.auth.verifyOtp({ token_hash: tokenHash!, type: type as "signup" | "recovery" | "magiclink" | "email" })
       if (!result.error && result.data.session) {
         const actualRecovery = "redirectType" in result.data && result.data.redirectType === "recovery"
         const response = NextResponse.redirect(new URL(recovery || actualRecovery ? reset : next, origin))
