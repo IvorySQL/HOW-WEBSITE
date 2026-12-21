@@ -1,8 +1,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js"
 import type { Speaker, ProposalReviewStatus } from "../db/schema.ts"
+import { loadEvaluationScores, type EvaluationScore } from "./evaluations.ts"
 
 export type SpeakerSession = {
   id: string; title: string; status: ProposalReviewStatus; role: "primary" | "co"; guest: boolean; email: string | null
+  evaluation_score?: EvaluationScore
 }
 export type AdminSpeaker = Speaker & {
   source?: "manual" | "cfp"; sessions?: SpeakerSession[]; registered?: boolean; otherRecords?: AdminSpeaker[]
@@ -66,11 +68,17 @@ export async function loadAdminSpeakers(client: Pick<SupabaseClient, "from" | "r
   }
   // Identity resolution need not wait for all proposal associations to arrive.
   const [{ rows, accounts }, links] = await Promise.all([speakersWithAccounts(), associations()])
+  const sessionIds = [...new Set(links.flatMap(link => link.session && !link.session.withdrawn_at ? [link.session.id] : []))]
+  const scores = new Map<string, EvaluationScore>()
+  for (let offset = 0; offset < sessionIds.length; offset += 1000) {
+    const batch = await loadEvaluationScores(client, sessionIds.slice(offset, offset + 1000))
+    for (const [id, score] of batch) scores.set(id, score)
+  }
   const bySpeaker = new Map<string, SpeakerSession[]>()
   for (const link of links) {
     if (!link.session || link.session.withdrawn_at) continue
     const list = bySpeaker.get(link.speaker_id) ?? []
-    if (!list.some(item => item.id === link.session.id && item.role === link.role)) list.push({ id: link.session.id, title: link.session.title, status: link.session.status, role: link.role, guest: !link.session.user_id, email: link.contact_email })
+    if (!list.some(item => item.id === link.session.id && item.role === link.role)) list.push({ id: link.session.id, title: link.session.title, status: link.session.status, role: link.role, guest: !link.session.user_id, email: link.contact_email, evaluation_score: scores.get(link.session.id) })
     bySpeaker.set(link.speaker_id, list)
   }
   const groups = new Map<string, AdminSpeaker[]>()

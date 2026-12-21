@@ -69,3 +69,19 @@ test("route protection admits reviewers only to Evaluation, including direct URL
     if (role === "reviewer" && pathname !== "/admin/evaluation") assert.equal(result.redirect, "/admin/evaluation")
   }
 })
+
+test("evaluation filters are validated and sent together with server pagination", async () => {
+  const calls = []
+  const db = { rpc: async (name, args) => {
+    calls.push({ name, args })
+    return { data: { proposals: [], currentUserId: reviewer, total: 0, page: 1, pageSize: 20 }, error: null }
+  } }
+  await evaluations.loadEvaluations(db, 2, { reviewStatus: "unreviewed", type: "workshop", duration: 45 })
+  assert.deepEqual(calls[0], { name: "list_proposal_evaluations", args: { p_page: 2, p_review_status: "unreviewed", p_type: "workshop", p_duration: 45 } })
+  await evaluations.loadEvaluations(db, 1)
+  assert.deepEqual(calls[1].args, { p_page: 1, p_review_status: "all", p_type: "all", p_duration: null })
+  for (const filters of [{ reviewStatus: "approved" }, { type: "invalid" }, { duration: 0 }, { duration: 45.5 }, { duration: "30" }, { unexpected: true }]) {
+    await assert.rejects(evaluations.loadEvaluations(db, 1, filters), { code: "invalid" })
+  }
+  assert.equal(calls.length, 2)
+})

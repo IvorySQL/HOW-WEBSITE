@@ -337,6 +337,12 @@ function AdminSessionsPage({ initialProposal = "" }: { initialProposal?: string 
                     <h3 className="break-words font-medium text-lg mb-1">{session.title}</h3>
                     {session.title_zh && <p className="text-sm text-muted-foreground mb-2">{session.title_zh}</p>}
                     <p className="text-sm text-zinc-400 line-clamp-2 mb-2">{session.abstract}</p>
+                    <p className="mb-2 text-xs text-muted-foreground">
+                      {locale === "zh" ? "投稿日期：" : "Submitted: "}
+                      <time dateTime={session.created_at}>
+                        {new Date(session.created_at).toLocaleDateString(locale === "zh" ? "zh-CN" : "en-US", { timeZone: "Asia/Shanghai", dateStyle: "medium" })}
+                      </time>
+                    </p>
                     <p className="break-words text-xs text-muted-foreground">{speakerLine}</p>
                     {isGuestSubmission && <p className="break-words text-xs text-muted-foreground">
                       {locale === "zh" ? "未登录投稿的联系邮箱（未验证）：" : "Guest submission contact email (unverified): "}{session.guest_email}

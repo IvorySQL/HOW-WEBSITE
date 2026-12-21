@@ -1,7 +1,7 @@
 "use server"
 
 import { createServerSupabase } from "@/lib/supabase/server"
-import { EvaluationError, loadEvaluations, saveEvaluation, type EvaluationErrorCode } from "@/lib/admin/evaluations"
+import { EvaluationError, loadEvaluations, saveEvaluation, type EvaluationErrorCode, type EvaluationFilters } from "@/lib/admin/evaluations"
 
 type Result<T> = { ok: true; data: T } | { ok: false; code: EvaluationErrorCode }
 async function authorized<T>(run: (client: Awaited<ReturnType<typeof createServerSupabase>>, userId: string) => Promise<T>): Promise<Result<T>> {
@@ -14,7 +14,7 @@ async function authorized<T>(run: (client: Awaited<ReturnType<typeof createServe
     return { ok: true, data: await run(client, data.user.id) }
   } catch (error) { return { ok: false, code: error instanceof EvaluationError ? error.code : "failed" } }
 }
-export async function listEvaluations(page: number) { return authorized(client => loadEvaluations(client, page)) }
+export async function listEvaluations(page: number, filters: Partial<EvaluationFilters> = {}) { return authorized(client => loadEvaluations(client, page, filters)) }
 export async function submitEvaluation(input: unknown, expectedUserId: string) {
   return authorized(async (client, userId) => {
     if (userId !== expectedUserId) throw new EvaluationError("forbidden")

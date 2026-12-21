@@ -88,6 +88,11 @@ export function component(file, name, props, env, modules = {}, createNode = env
     },
     useRef(initial) { const index = cursor++; return slots[index] ??= { current: initial } },
     useId() { const index = cursor++; return `ui-${index}` },
+    useCallback(callback, deps) {
+      const index = cursor++
+      if (!slots[index] || changed(slots[index].deps, deps)) slots[index] = { value: callback, deps }
+      return slots[index].value
+    },
     useEffect(effect, deps) {
       const index = cursor++
       if (!slots[index] || changed(slots[index].deps, deps)) pendingEffects.push(() => {
