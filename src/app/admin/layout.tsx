@@ -12,19 +12,25 @@ import { AdminNavigation } from "@/components/admin/navigation"
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const locale = useLocale()
   const [loading, setLoading] = useState(() => !isMockMode())
-  const [authorized, setAuthorized] = useState(() => isMockMode())
+  const [access, setAccess] = useState<{ role: "admin" | "reviewer"; pathname: string } | null>(null)
   const pathname = usePathname()
   const router = useRouter()
 
   useEffect(() => {
     let active = true
+    let generation = 0
+    let owner: string | null | undefined
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const supabase = isMockMode() ? null : createClient()
     async function checkAuth() {
-      if (isMockMode()) return
+      if (!supabase) return
+      const version = ++generation
       try {
-        const supabase = createClient()
         const { data: { user } } = await supabase.auth.getUser()
-        if (!active) return
+        if (!active || version !== generation) return
+        owner = user?.id ?? null
         if (!user) {
+          setAccess(null)
           router.push("/auth/login")
           return
         }
@@ -33,15 +39,21 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           .select("role")
           .eq("id", user.id)
           .single()
-        if (!active) return
-        if (profile?.role !== "admin") {
+        if (!active || version !== generation) return
+        if (profile?.role !== "admin" && profile?.role !== "reviewer") {
+          setAccess(null)
           router.push("/")
           return
         }
-        setAuthorized(true)
+        if (profile.role === "reviewer" && pathname !== "/admin/evaluation") {
+          setAccess(null)
+          router.replace("/admin/evaluation")
+          return
+        }
+        setAccess({ role: profile.role, pathname })
       } catch {
-        if (!active) return
-        setAuthorized(false)
+        if (!active || version !== generation) return
+        setAccess(null)
         setLoading(false)
         router.push("/auth/login")
         return
@@ -49,8 +61,19 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       setLoading(false)
     }
     void checkAuth()
-    return () => { active = false }
-  }, [router])
+    const subscription = supabase?.auth.onAuthStateChange((_event, session) => {
+      generation++
+      const next = session?.user.id ?? null
+      if (owner !== next) {
+        owner = next
+        setAccess(null)
+        setLoading(true)
+      }
+      clearTimeout(timer)
+      timer = setTimeout(() => { void checkAuth() }, 0)
+    })
+    return () => { active = false; clearTimeout(timer); subscription?.data.subscription.unsubscribe() }
+  }, [router, pathname])
 
   async function handleLogout() {
     if (isMockMode()) {
@@ -68,13 +91,13 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     return <div className="min-h-screen flex items-center justify-center text-muted-foreground">{common.loading[locale]}</div>
   }
 
-  if (!authorized) return null
+  if (!isMockMode() && (!access || access.pathname !== pathname)) return null
 
   if (pathname === "/admin/preview") return <>{children}</>
 
   return (
     <div className="flex min-h-[calc(100vh-4rem)] flex-col md:flex-row">
-      <AdminNavigation pathname={pathname} locale={locale} onLogout={handleLogout} />
+      <AdminNavigation pathname={pathname} locale={locale} onLogout={handleLogout} role={access?.role ?? "admin"} />
 
       <main className={`min-w-0 flex-1 p-4 sm:p-6 lg:p-8 ${pathname === "/admin/settings" || pathname === "/admin/notifications" ? "" : "overflow-auto"}`}>
         {children}

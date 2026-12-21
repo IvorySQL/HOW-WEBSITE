@@ -70,7 +70,8 @@ function mount({ guest = false, loseFirst = true, storage = new Map(), speaker =
     },
     sonner: { toast: { success() {} } },
   }
-  const context = { exports: {}, crypto: { randomUUID }, document: { getElementById(id) {
+  const window = new EventTarget()
+  const context = { exports: {}, window, crypto: { randomUUID }, document: { getElementById(id) {
     return { focus() { jumps.push(["focus", id]) }, scrollIntoView() { jumps.push(["scroll", id]) } }
   } }, sessionStorage: {
     getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key),
@@ -78,7 +79,7 @@ function mount({ guest = false, loseFirst = true, storage = new Map(), speaker =
   vm.runInNewContext(js, context)
   const render = () => { stateIndex = refIndex = 0; const tree = context.exports.default(); initial = false; return tree }
   render(); effects.forEach(effect => effect())
-  return { render, calls, jumps, settle: async () => { await Promise.all(transitions); await flush() } }
+  return { render, calls, jumps, openFromMenu: () => window.dispatchEvent(new Event("how:cfp:new-proposal")), settle: async () => { await Promise.all(transitions); await flush() } }
 }
 
 test("registered speaker details and photo start from the profile and submit edited values", async () => {
@@ -246,3 +247,23 @@ for (const entry of ["tab", "receipt button", "tab after refresh"]) {
     }
   })
 }
+
+for (const guest of [false, true]) test(`menu opens a second proposal after ${guest ? "guest" : "account"} submission`, async () => {
+  const storage = new Map()
+  const h = mount({ guest, loseFirst: false, storage })
+  await fill(h, guest)
+  nodes(h.render()).find(node => node.type === "form").props.onSubmit({ preventDefault() {} })
+  await h.settle()
+  const firstId = h.calls[0].requestId
+  assert.ok(text(h.render()).includes("Proposal submitted successfully"))
+  h.openFromMenu()
+  assert.equal(storage.has("how.cfp.receipt.v1"), false)
+  assert.ok(!text(h.render()).includes("Proposal submitted successfully"))
+  await fill(h, guest)
+  nodes(h.render()).find(node => node.props.id === "title").props.onChange({ target: { value: "Second proposal" } })
+  nodes(h.render()).find(node => node.type === "form").props.onSubmit({ preventDefault() {} })
+  await h.settle()
+  assert.equal(h.calls.length, 2)
+  assert.notEqual(h.calls[1].requestId, firstId)
+  assert.equal(h.calls[1].title, "Second proposal")
+})

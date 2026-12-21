@@ -34,6 +34,18 @@ test("the full CSV includes complete pending and reviewed proposals even when an
   assert.equal(rows[1]["审核备注"], "Review feedback")
 })
 
+test("CSV exports localized average scores and leaves unrated proposals blank", () => {
+  for (const [locale, header] of [["en", "Average review score (out of 5)"], ["zh", "平均评分（满分 5 分）"]]) {
+    const proposals = [
+      { ...member, evaluation_score: { average: 4.25, ratings: 4, evaluations: 5 } },
+      { ...guest, evaluation_score: { average: null, ratings: 0, evaluations: 1 } },
+      guest,
+    ]
+    const rows = parse(proposalsToCSV(proposals, locale), { columns: true, bom: true })
+    assert.deepEqual(rows.map(row => row[header]), ["4.3", "", ""])
+  }
+})
+
 test("admin proposal reads follow a stable cursor past the row limit", async () => {
   const first = Array.from({ length: 1000 }, (_, i) => ({
     ...guest, id: String(i).padStart(4, "0"), created_at: "2026-12-01T16:00:00.123456+00:00",
@@ -43,6 +55,7 @@ test("admin proposal reads follow a stable cursor past the row limit", async () 
   const client = createClient("https://db.example.test", "test-key", {
     auth: { autoRefreshToken: false, persistSession: false },
     global: { fetch: async input => {
+      if (new URL(input).pathname.endsWith("/rpc/proposal_evaluation_scores")) return Response.json([])
       const { searchParams } = new URL(input)
       assert.equal(searchParams.get("withdrawn_at"), "is.null")
       assert.equal(searchParams.get("limit"), "1000")
@@ -63,6 +76,7 @@ test("admin proposals attach account emails by owner and keep guest contacts sep
   const client = createClient("https://db.example.test", "test-key", {
     auth: { autoRefreshToken: false, persistSession: false },
     global: { fetch: async (input, options) => {
+      if (new URL(input).pathname.endsWith("/rpc/proposal_evaluation_scores")) return Response.json([])
       if (new URL(input).pathname.endsWith("/rpc/admin_proposal_account_emails")) {
         lookups++
         assert.deepEqual(JSON.parse(options.body), { p_user_ids: [member.user_id] })
@@ -95,6 +109,7 @@ test("session publication uses the CFP primary speaker rather than a legacy assi
   const client = createClient("https://db.example.test", "test-key", {
     auth: { autoRefreshToken: false, persistSession: false },
     global: { fetch: async input => {
+      if (new URL(input).pathname.endsWith("/rpc/proposal_evaluation_scores")) return Response.json([])
       assert.ok(new URL(input).searchParams.get("select").includes("cfp_session_speakers"))
       return Response.json(reads++ === 0 ? [{ ...guest, speaker_id: "legacy-selection", cfp_session_speakers: [
         { position: 1, speaker: { id: "co", name: "Co-speaker", publication_status: "published" } },
@@ -106,4 +121,23 @@ test("session publication uses the CFP primary speaker rather than a legacy assi
   assert.deepEqual(proposal.primary_speaker, primary)
   assert.equal(proposal.primary_speaker.publication_status, "draft")
   assert.equal(proposal.cfp_session_speakers, undefined)
+})
+
+test("Sessions cards receive the same persisted evaluation average and rating count", async () => {
+  const id = "11111111-1111-4111-8111-111111111111"
+  let reads = 0
+  const client = createClient("https://db.example.test", "test-key", {
+    auth: { autoRefreshToken: false, persistSession: false },
+    global: { fetch: async (input, options) => {
+      if (new URL(input).pathname.endsWith("/rpc/proposal_evaluation_scores")) {
+        assert.deepEqual(JSON.parse(options.body), { p_session_ids: [id] })
+        return Response.json([{ session_id: id, average: 4.5, ratings: 2, evaluations: 3 }])
+      }
+      return Response.json(reads++ === 0 ? [{ ...guest, id }] : [])
+    } },
+  })
+  const [proposal] = await loadAdminProposals(client)
+  assert.equal(proposal.evaluation_score.average, 4.5)
+  assert.equal(proposal.evaluation_score.ratings, 2)
+  assert.equal(proposal.evaluation_score.evaluations, 3)
 })

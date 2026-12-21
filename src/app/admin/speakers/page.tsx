@@ -2,6 +2,7 @@
 
 import Link from "next/link"
 import { DirectoryFilter } from "@/components/admin/directory-filter"
+import { EvaluationScoreBadge } from "@/components/admin/evaluation-score"
 import { matchesSpeaker } from "@/lib/admin/directory-filters"
 import { Badge } from "@/components/ui/badge"
 import { cfp } from "@/lib/i18n/translations"
@@ -309,7 +310,10 @@ export default function AdminSpeakersPage() {
                     </p>
                     {links.length > 0 && <ul className="mt-3 space-y-2 text-sm">
                       {links.map((link, index) => <li key={`${link.id}:${link.role}:${index}`} className="rounded border p-2">
-                        <Link className="font-medium underline underline-offset-4 break-words" href={`/admin/sessions?proposal=${encodeURIComponent(link.id)}`}>{link.title}</Link>
+                        <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                          <Link className="min-w-0 font-medium underline underline-offset-4 break-words" href={`/admin/sessions?proposal=${encodeURIComponent(link.id)}`}>{link.title}</Link>
+                          <EvaluationScoreBadge score={link.evaluation_score} locale={locale} />
+                        </div>
                         <p className="text-xs text-muted-foreground">{link.role === "primary" ? (locale === "zh" ? "主讲者" : "Primary speaker") : (locale === "zh" ? "共同讲者" : "Co-speaker")} · {cfp[link.status][locale]}{link.guest ? (locale === "zh" ? " · 访客投稿" : " · Guest submission") : ""}</p>
                         {link.email && <p className="text-xs text-muted-foreground break-all">{link.email}</p>}
                       </li>)}

@@ -2,8 +2,8 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { createClient } from "@supabase/supabase-js"
 import { loadAdminSpeakers } from "../src/lib/admin/speakers.ts"
-function client(fetch, accounts = []) {
- return createClient("https://db.example.test", "test-key", { auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: (input, init) => new URL(input).pathname.endsWith("/rpc/admin_speaker_accounts") ? Response.json(accounts) : fetch(input, init) } })
+function client(fetch, accounts = [], scores = () => Response.json([])) {
+ return createClient("https://db.example.test", "test-key", { auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: (input, init) => new URL(input).pathname.endsWith("/rpc/admin_speaker_accounts") ? Response.json(accounts) : new URL(input).pathname.endsWith("/rpc/proposal_evaluation_scores") ? scores(input, init) : fetch(input, init) } })
 }
 const speaker = { id: "a", name: "Speaker", source: "cfp", publication_status: "draft" }
 const association = { speaker_id: "a", session_id: "session-a", position: 0, role: "primary", contact_email: "guest@example.test", session: { id: "session-a", title: "Title", status: "pending", user_id: null, withdrawn_at: null } }
@@ -84,7 +84,7 @@ test("identity lookup errors fail visibly instead of silently showing duplicate 
  } } })
  await assert.rejects(loadAdminSpeakers(db), { message: "identity unavailable" })
 })
-test("small directories need only three requests, without empty pagination probes", async () => {
+test("small directories load scores in one additional batch, without empty pagination probes", async () => {
  const requests = []
  const db = createClient("https://db.example.test", "test-key", { auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: (input, init) => {
   const url = new URL(input)
@@ -94,7 +94,7 @@ test("small directories need only three requests, without empty pagination probe
   return Response.json(url.pathname.endsWith("/speakers") ? [speaker] : [association], { headers: { "content-range": "0-0/1" } })
  } } })
  assert.equal((await loadAdminSpeakers(db)).length, 1)
- assert.equal(requests.length, 3)
+ assert.equal(requests.length, 4)
 })
 test("a server row cap below the requested limit does not truncate the directory", async () => {
  let speakerReads = 0
@@ -107,4 +107,57 @@ test("a server row cap below the requested limit does not truncate the directory
  })
  assert.deepEqual((await loadAdminSpeakers(db)).map(row => row.id), ["a", "b"])
  assert.equal(speakerReads, 2)
+})
+
+test("primary and co-speakers share proposal scores, with unrated proposals kept distinct", async () => {
+ const rated = "11111111-1111-4111-8111-111111111111", unrated = "22222222-2222-4222-8222-222222222222"
+ const score = { session_id: rated, average: 4.5, ratings: 2, evaluations: 3 }
+ const empty = { session_id: unrated, average: null, ratings: 0, evaluations: 1 }
+ const links = [
+  { ...association, session_id: rated, session: { ...association.session, id: rated } },
+  { ...association, speaker_id: "b", role: "co", position: 1, session_id: rated, session: { ...association.session, id: rated } },
+  { ...association, session_id: unrated, session: { ...association.session, id: unrated } },
+ ]
+ const db = client(input => {
+  const url = new URL(input)
+  const rows = url.pathname.endsWith("/speakers") ? [speaker, { ...speaker, id: "b" }] : links
+  return Response.json(rows, { headers: { "content-range": `0-${rows.length-1}/${rows.length}` } })
+ }, [], (_input, init) => {
+  assert.deepEqual(JSON.parse(init.body), { p_session_ids: [rated, unrated] }, "Shared proposals should only be fetched once")
+  return Response.json([score, empty])
+ })
+ const [primary, co] = await loadAdminSpeakers(db)
+ assert.deepEqual(primary.sessions[0].evaluation_score, score)
+ assert.deepEqual(co.sessions[0].evaluation_score, score)
+ assert.deepEqual(primary.sessions[1].evaluation_score, empty)
+})
+
+test("score lookups respect the RPC batch limit for large speaker directories", async () => {
+ const links = Array.from({ length: 1001 }, (_, i) => {
+  const id = `11111111-1111-4111-8111-${String(i).padStart(12, "0")}`
+  return { ...association, session_id: id, session: { ...association.session, id } }
+ })
+ const batches = []
+ const db = client(input => {
+  const url = new URL(input)
+  const rows = url.pathname.endsWith("/speakers") ? [speaker] : url.searchParams.has("or") ? links.slice(1000) : links.slice(0, 1000)
+  const remaining = url.pathname.endsWith("/speakers") ? 1 : url.searchParams.has("or") ? 1 : 1001
+  return Response.json(rows, { headers: { "content-range": `0-${rows.length-1}/${remaining}` } })
+ }, [], (_input, init) => {
+  const ids = JSON.parse(init.body).p_session_ids
+  batches.push(ids.length)
+  return Response.json(ids.map(session_id => ({ session_id, average: 3, ratings: 1, evaluations: 1 })))
+ })
+ const [row] = await loadAdminSpeakers(db)
+ assert.deepEqual(batches, [1000, 1])
+ assert.equal(row.sessions.length, 1001)
+ assert.equal(row.sessions.at(-1).evaluation_score.average, 3)
+})
+
+test("failed score lookups report an error instead of displaying proposals as unrated", async () => {
+ const db = client(input => {
+  const rows = new URL(input).pathname.endsWith("/speakers") ? [speaker] : [association]
+  return Response.json(rows, { headers: { "content-range": "0-0/1" } })
+ }, [], () => Response.json({ message: "score lookup failed" }, { status: 500 }))
+ await assert.rejects(loadAdminSpeakers(db), { code: "failed" })
 })

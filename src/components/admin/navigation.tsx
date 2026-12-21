@@ -9,10 +9,11 @@ import {
 import { Button } from "@/components/ui/button"
 import { admin, type Locale } from "@/lib/i18n/translations"
 
-const labels = { ...admin, notifications: { zh: "通知管理", en: "Notifications" } }
+const labels = { ...admin, notifications: { zh: "通知管理", en: "Notifications" }, evaluation: { zh: "提案评审", en: "Evaluation" } }
 
 const navItems = [
   { href: "/admin", icon: LayoutDashboard, key: "dashboard" },
+  { href: "/admin/evaluation", icon: Star, key: "evaluation" },
   { href: "/admin/sessions", icon: Mic, key: "sessions" },
   { href: "/admin/speakers", icon: ContactRound, key: "speakers" },
   { href: "/admin/agenda", icon: CalendarDays, key: "agenda" },
@@ -33,21 +34,23 @@ function closeMobileNavigation(event: MouseEvent<HTMLAnchorElement>) {
   if (details) details.open = false
 }
 
-export function AdminNavigation({ pathname, locale, onLogout }: {
+export function AdminNavigation({ pathname, locale, onLogout, role = "admin" }: {
   pathname: string
+  role?: "admin" | "reviewer"
   locale: Locale
   onLogout: () => void
 }) {
   const [collapsed, setCollapsed] = useState(false)
   const mobileMenuId = useId()
-  const active = navItems.find(item => pathname === item.href || (item.href !== "/admin" && pathname.startsWith(item.href + "/"))) ?? navItems[0]
+  const visibleItems = role === "reviewer" ? navItems.filter(item => item.key === "evaluation") : navItems
+  const active = visibleItems.find(item => pathname === item.href || (item.href !== "/admin" && pathname.startsWith(item.href + "/"))) ?? visibleItems[0]
   const ActiveIcon = active.icon
   const navLabel = locale === "zh" ? "后台导航" : "Admin navigation"
   const logoutLabel = labels.logout[locale]
   const collapseLabel = collapsed ? (locale === "zh" ? "展开侧栏" : "Expand sidebar") : (locale === "zh" ? "收起侧栏" : "Collapse sidebar")
 
   function links(mobile: boolean) {
-    return navItems.map(({ href, icon: Icon, key }) => <Link
+    return visibleItems.map(({ href, icon: Icon, key }) => <Link
       key={href}
       href={href}
       aria-current={active.href === href ? "page" : undefined}

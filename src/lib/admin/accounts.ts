@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { z } from "zod"
 
-const role = z.enum(["user", "admin"])
+const role = z.enum(["user", "admin", "reviewer"])
 const account = z.object({
   id: z.uuid(), fullName: z.string(), email: z.string().nullable(), role,
   createdAt: z.string(),
@@ -17,7 +17,7 @@ const workspace = z.object({
 })
 const filters = z.object({
   query: z.string().trim().max(200).default(""),
-  role: z.enum(["all", "user", "admin"]).default("all"),
+  role: z.enum(["all", "user", "admin", "reviewer"]).default("all"),
   page: z.number().int().min(1).max(100000).default(1),
 })
 const edit = z.object({ id: z.uuid(), role, expectedRole: role })
@@ -63,7 +63,7 @@ export async function changeManagedAccountRole(client: Pick<SupabaseClient, "rpc
   const { id, role, expectedRole } = parsed.data
   const { data, error } = await client.rpc("change_managed_account_role", { p_account_id: id, p_role: role, p_expected_role: expectedRole })
   if (error) throw databaseError(error)
-  const result = z.object({ id: z.uuid(), role: z.enum(["user", "admin"]), changed: z.boolean() }).safeParse(data)
+  const result = z.object({ id: z.uuid(), role: z.enum(["user", "admin", "reviewer"]), changed: z.boolean() }).safeParse(data)
   if (!result.success || result.data.id !== id || result.data.role !== role) throw new AccountManagementError("failed")
   return result.data
 }

@@ -43,17 +43,18 @@ function fixture() {
 
 test("only a confirmed admin profile enables navigation, never user metadata", async () => {
   const watch = await load()
-  for (const role of ["admin", "user", "program", null]) {
+  for (const role of ["admin", "reviewer", "user", "program", null]) {
     const f = fixture(), user = { id: "a", user_metadata: { role: "admin" }, app_metadata: { role: "admin" } }
     const stop = watch(f.client, f.receive)
     f.initial(user)
     await Promise.resolve()
-    assert.deepEqual(f.values.at(-1), { user, isAdmin: false })
+    assert.deepEqual(f.values.at(-1), { user, isAdmin: false, isReviewer: false })
     await tick()
     assert.equal(f.requests[0].id, user.id)
     f.requests[0].resolve({ data: role ? { role } : null, error: null })
     await tick()
     assert.equal(f.values.at(-1).isAdmin, role === "admin")
+    assert.equal(f.values.at(-1).isReviewer, role === "reviewer")
     stop()
   }
 })
@@ -64,10 +65,10 @@ test("sign-out immediately hides admin navigation and ignores a late profile res
   f.emit({ id: "a" })
   await tick()
   f.emit(null)
-  assert.deepEqual(f.values.at(-1), { user: null, isAdmin: false })
+  assert.deepEqual(f.values.at(-1), { user: null, isAdmin: false, isReviewer: false })
   f.requests[0].resolve({ data: { role: "admin" }, error: null })
   await tick()
-  assert.deepEqual(f.values.at(-1), { user: null, isAdmin: false })
+  assert.deepEqual(f.values.at(-1), { user: null, isAdmin: false, isReviewer: false })
   stop()
 })
 
@@ -93,7 +94,7 @@ test("A-B-A account changes reject old role responses even when the account id m
   f.requests[1].resolve({ data: { role: "admin" }, error: null })
   f.requests[0].resolve({ data: { role: "admin" }, error: null })
   await tick()
-  assert.deepEqual(f.values.at(-1), { user: { id: "a" }, isAdmin: false })
+  assert.deepEqual(f.values.at(-1), { user: { id: "a" }, isAdmin: false, isReviewer: false })
   assert.equal(f.values.some(value => value.isAdmin), false)
   stop()
 })
@@ -125,8 +126,9 @@ test("desktop and mobile headers show an admin link only for a confirmed admin",
   const source = readFileSync(new URL("../src/components/layout/header.tsx", import.meta.url), "utf8")
   const javascript = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true } }).outputText
   for (const locale of ["en", "zh"]) for (const navigation of [
-    { user: null, isAdmin: false }, { user: { id: "user", user_metadata: { role: "admin" } }, isAdmin: false },
-    { user: { id: "admin" }, isAdmin: true },
+    { user: null, isAdmin: false, isReviewer: false }, { user: { id: "user", user_metadata: { role: "admin" } }, isAdmin: false, isReviewer: false },
+    { user: { id: "admin" }, isAdmin: true, isReviewer: false },
+    { user: { id: "reviewer" }, isAdmin: false, isReviewer: true },
   ]) {
     const compiled = { exports: {} }
     const overrides = {
@@ -145,6 +147,7 @@ test("desktop and mobile headers show an admin link only for a confirmed admin",
     const html = renderToStaticMarkup(React.createElement(compiled.exports.Header, { locale, initialTheme: "light" }))
     assert.equal([...html.matchAll(/href="\/admin"/g)].length, navigation.isAdmin ? 2 : 0)
     assert.equal([...html.matchAll(/href="\/notifications"/g)].length, navigation.user ? 2 : 0)
+    assert.equal([...html.matchAll(/href="\/admin\/evaluation"/g)].length, navigation.isReviewer ? 2 : 0)
     if (navigation.isAdmin) assert.match(html, new RegExp(locale === "zh" ? "管理后台" : "Admin"))
   }
 })

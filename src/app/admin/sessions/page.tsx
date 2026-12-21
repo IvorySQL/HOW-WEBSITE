@@ -10,6 +10,7 @@ import { DirectoryFilter } from "@/components/admin/directory-filter"
 import { matchesProposal } from "@/lib/admin/directory-filters"
 import type { ProposalReviewStatus } from "@/lib/db/schema"
 
+import { EvaluationScoreBadge } from "@/components/admin/evaluation-score"
 import { useLocale } from "@/lib/i18n/provider"
 import { isMockMode } from "@/lib/utils"
 
@@ -319,6 +320,7 @@ function AdminSessionsPage({ initialProposal = "" }: { initialProposal?: string 
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 flex-wrap mb-2">
                       {statusBadge(session.status, locale)}
+                      <EvaluationScoreBadge score={session.evaluation_score} locale={locale} />
                       <PublicationBadge
                         unpublishedLabel={locale === "zh" ? "未发布" : "Not published"}
                         status={session.publication_status ?? "draft"}
@@ -335,6 +337,12 @@ function AdminSessionsPage({ initialProposal = "" }: { initialProposal?: string 
                     <h3 className="break-words font-medium text-lg mb-1">{session.title}</h3>
                     {session.title_zh && <p className="text-sm text-muted-foreground mb-2">{session.title_zh}</p>}
                     <p className="text-sm text-zinc-400 line-clamp-2 mb-2">{session.abstract}</p>
+                    <p className="mb-2 text-xs text-muted-foreground">
+                      {locale === "zh" ? "投稿日期：" : "Submitted: "}
+                      <time dateTime={session.created_at}>
+                        {new Date(session.created_at).toLocaleDateString(locale === "zh" ? "zh-CN" : "en-US", { timeZone: "Asia/Shanghai", dateStyle: "medium" })}
+                      </time>
+                    </p>
                     <p className="break-words text-xs text-muted-foreground">{speakerLine}</p>
                     {isGuestSubmission && <p className="break-words text-xs text-muted-foreground">
                       {locale === "zh" ? "未登录投稿的联系邮箱（未验证）：" : "Guest submission contact email (unverified): "}{session.guest_email}

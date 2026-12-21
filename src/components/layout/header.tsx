@@ -43,7 +43,7 @@ export function Header({ locale, initialTheme }: { locale: Locale; initialTheme:
   const [mobileOpen, setMobileOpen] = useState(false)
   const menuButtonRef = useRef<HTMLButtonElement>(null)
   const logoutPending = useRef(false)
-  const [{ user, isAdmin }, setNavigationUser] = useState<NavigationUser>({ user: null, isAdmin: false })
+  const [{ user, isAdmin, isReviewer }, setNavigationUser] = useState<NavigationUser>({ user: null, isAdmin: false, isReviewer: false })
   const [unread, setUnread] = useState<{ userId: string; count: number } | null>(null)
   const userId = user?.id
   const unreadCount = unread?.userId === userId ? unread?.count ?? 0 : 0
@@ -52,6 +52,13 @@ export function Header({ locale, initialTheme }: { locale: Locale; initialTheme:
   const registrationHref = useRegistrationHref()
   const links = registrationHref ? [...navLinks, { href: registrationHref, key: "register" as const }] : navLinks
   const isCurrent = (href: string) => pathname === href
+  function openCFP(event: { preventDefault(): void }) {
+    setMobileOpen(false)
+    if (pathname === "/cfp") {
+      event.preventDefault()
+      window.dispatchEvent(new Event("how:cfp:new-proposal"))
+    }
+  }
   const navClass = (active: boolean) => `inline-flex items-center whitespace-nowrap rounded-md px-2 py-2 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 ${active ? "bg-zinc-100 text-zinc-950 dark:bg-zinc-800 dark:text-white" : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-300 dark:hover:bg-zinc-800/50 dark:hover:text-white"}`
 
   async function handleLogout(event: React.FormEvent<HTMLFormElement>) {
@@ -123,10 +130,10 @@ export function Header({ locale, initialTheme }: { locale: Locale; initialTheme:
           <div className="hidden min-[1440px]:flex shrink-0 items-center gap-2">
             <ThemeToggle initialTheme={initialTheme} />
             <LanguageSwitcher locale={locale} />
-            <Link href="/cfp" className="inline-flex h-9 items-center whitespace-nowrap rounded-md border border-emerald-300 px-3 text-sm font-medium text-emerald-700 hover:bg-emerald-50 focus-visible:outline-2 focus-visible:outline-offset-2 dark:border-emerald-800 dark:text-emerald-400 dark:hover:bg-emerald-950/50">{navigation.cfp[locale]}</Link>
+            <Link href="/cfp" onNavigate={openCFP} className="inline-flex h-9 items-center whitespace-nowrap rounded-md border border-emerald-300 px-3 text-sm font-medium text-emerald-700 hover:bg-emerald-50 focus-visible:outline-2 focus-visible:outline-offset-2 dark:border-emerald-800 dark:text-emerald-400 dark:hover:bg-emerald-950/50">{navigation.cfp[locale]}</Link>
             {user ? (
               <div className="flex items-center gap-1">
-                {isAdmin && <Link href="/admin" className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg px-2 text-sm font-medium text-emerald-700 hover:bg-emerald-50 focus-visible:outline-2 focus-visible:outline-offset-2 dark:text-emerald-400 dark:hover:bg-emerald-950/50"><LayoutDashboard className="size-4" aria-hidden="true" />{locale === "zh" ? "管理后台" : "Admin"}</Link>}
+                {(isAdmin || isReviewer) && <Link href={isAdmin ? "/admin" : "/admin/evaluation"} className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg px-2 text-sm font-medium text-emerald-700 hover:bg-emerald-50 focus-visible:outline-2 focus-visible:outline-offset-2 dark:text-emerald-400 dark:hover:bg-emerald-950/50"><LayoutDashboard className="size-4" aria-hidden="true" />{isAdmin ? (locale === "zh" ? "管理后台" : "Admin") : (locale === "zh" ? "提案评审" : "Evaluation")}</Link>}
                 <NotificationLink locale={locale} count={unreadCount} />
                 <Link href="/profile">
                   <Button variant="ghost" size="sm" className="text-zinc-700 hover:text-zinc-950 dark:text-zinc-300 dark:hover:text-white">
@@ -149,7 +156,7 @@ export function Header({ locale, initialTheme }: { locale: Locale; initialTheme:
           </div>
 
           <div className="flex items-center gap-2 min-[1440px]:hidden">
-            {isAdmin && <Link href="/admin" onNavigate={() => setMobileOpen(false)} className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg px-2 text-sm font-medium text-emerald-700 hover:bg-emerald-50 focus-visible:outline-2 focus-visible:outline-offset-2 dark:text-emerald-400 dark:hover:bg-emerald-950/50"><LayoutDashboard className="size-4" aria-hidden="true" />{locale === "zh" ? "管理后台" : "Admin"}</Link>}
+            {(isAdmin || isReviewer) && <Link href={isAdmin ? "/admin" : "/admin/evaluation"} onNavigate={() => setMobileOpen(false)} className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg px-2 text-sm font-medium text-emerald-700 hover:bg-emerald-50 focus-visible:outline-2 focus-visible:outline-offset-2 dark:text-emerald-400 dark:hover:bg-emerald-950/50"><LayoutDashboard className="size-4" aria-hidden="true" />{isAdmin ? (locale === "zh" ? "管理后台" : "Admin") : (locale === "zh" ? "提案评审" : "Evaluation")}</Link>}
             {user && <NotificationLink locale={locale} count={unreadCount} onNavigate={() => setMobileOpen(false)} />}
             <button
               ref={menuButtonRef}
@@ -179,7 +186,7 @@ export function Header({ locale, initialTheme }: { locale: Locale; initialTheme:
                 <LanguageSwitcher locale={locale} />
               </div>
               <div className="flex items-center gap-3">
-                <Link href="/cfp" onNavigate={() => setMobileOpen(false)} className="text-sm text-emerald-700 dark:text-emerald-400 font-medium">
+                <Link href="/cfp" onNavigate={openCFP} className="text-sm text-emerald-700 dark:text-emerald-400 font-medium">
                   {navigation.cfp[locale]}
                 </Link>
                 {user ? (
