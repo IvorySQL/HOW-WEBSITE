@@ -34,6 +34,18 @@ test("the full CSV includes complete pending and reviewed proposals even when an
   assert.equal(rows[1]["审核备注"], "Review feedback")
 })
 
+test("CSV exports localized average scores and leaves unrated proposals blank", () => {
+  for (const [locale, header] of [["en", "Average review score (out of 5)"], ["zh", "平均评分（满分 5 分）"]]) {
+    const proposals = [
+      { ...member, evaluation_score: { average: 4.25, ratings: 4, evaluations: 5 } },
+      { ...guest, evaluation_score: { average: null, ratings: 0, evaluations: 1 } },
+      guest,
+    ]
+    const rows = parse(proposalsToCSV(proposals, locale), { columns: true, bom: true })
+    assert.deepEqual(rows.map(row => row[header]), ["4.3", "", ""])
+  }
+})
+
 test("admin proposal reads follow a stable cursor past the row limit", async () => {
   const first = Array.from({ length: 1000 }, (_, i) => ({
     ...guest, id: String(i).padStart(4, "0"), created_at: "2026-12-01T16:00:00.123456+00:00",

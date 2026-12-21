@@ -74,6 +74,7 @@ export function proposalsToCSV(proposals: readonly AdminProposal[], locale: Loca
     : ["Submission ID", "Title", "Chinese title", "Abstract", "Chinese abstract", "Outline", "Language", "Session type", "Minutes", "Review status",
       "Speaker name", "Organization", "Job title", "Speaker bio", "Speaker photo URL", "Guest contact email", "Review notes", "Submitted at (ISO 8601)"]
   for (let i = 1; i <= 2; i++) headers.push(...(zh ? [`共同讲者 ${i} 姓名`, `共同讲者 ${i} 邮箱`, `共同讲者 ${i} 单位`, `共同讲者 ${i} 简介`] : [`Co-speaker ${i} name`, `Co-speaker ${i} email`, `Co-speaker ${i} company`, `Co-speaker ${i} bio`]))
+  headers.push(zh ? "平均评分（满分 5 分）" : "Average review score (out of 5)")
   const rows = proposals.map((proposal) => {
     const details = proposal.proposal_details
     const type = topicTypes.find(value => value === proposal.type)
@@ -84,6 +85,7 @@ export function proposalsToCSV(proposals: readonly AdminProposal[], locale: Loca
       details?.full_name || proposal.profiles?.full_name, details?.company || proposal.profiles?.company,
       details?.position, details?.bio, details?.photo_url, proposal.guest_email, proposal.admin_feedback, proposal.created_at,
       ...[0, 1].flatMap(index => { const speaker = proposal.co_speakers?.[index]; return [speaker?.name, speaker?.email, speaker?.company, speaker?.bio] }),
+      proposal.evaluation_score?.average?.toFixed(1),
     ]
   })
   return "\uFEFF" + [headers, ...rows].map(row => row.map(csvCell).join(",")).join("\r\n")
