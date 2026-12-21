@@ -10,6 +10,7 @@ import { DirectoryFilter } from "@/components/admin/directory-filter"
 import { matchesProposal } from "@/lib/admin/directory-filters"
 import type { ProposalReviewStatus } from "@/lib/db/schema"
 
+import { EvaluationScoreBadge } from "@/components/admin/evaluation-score"
 import { useLocale } from "@/lib/i18n/provider"
 import { isMockMode } from "@/lib/utils"
 
@@ -319,6 +320,7 @@ function AdminSessionsPage({ initialProposal = "" }: { initialProposal?: string 
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 flex-wrap mb-2">
                       {statusBadge(session.status, locale)}
+                      <EvaluationScoreBadge score={session.evaluation_score} locale={locale} />
                       <PublicationBadge
                         unpublishedLabel={locale === "zh" ? "未发布" : "Not published"}
                         status={session.publication_status ?? "draft"}

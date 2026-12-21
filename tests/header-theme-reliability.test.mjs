@@ -2,11 +2,11 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { component, environment, nodes } from "./helpers/ui-reliability-harness.mjs"
 
-function header(env, user = { id: "member" }, locale = "en", auth = {}, registrationHref = "/register") {
+function header(env, user = { id: "member" }, locale = "en", auth = {}, registrationHref = "/register", pathname = "/") {
   env.window.setInterval = () => 1
   env.window.clearInterval = () => {}
   return component("../../src/components/layout/header.tsx", "Header", { locale, initialTheme: "dark" }, env, {
-    "next/link": { default: "Link" }, "next/navigation": { usePathname: () => "/", useRouter: () => ({ replace: path => env.window.location.assign(path), refresh() {} }) },
+    "next/link": { default: "Link" }, "next/navigation": { usePathname: () => pathname, useRouter: () => ({ replace: path => env.window.location.assign(path), refresh() {} }) },
     "@/lib/supabase/client": { createClient: () => ({ auth }) },
     sonner: { toast: { error() {} } },
     "@/lib/auth/watch-navigation-user": { watchNavigationUser(_client, receive) { receive({ user, isAdmin: false }); return () => {} } },
@@ -134,5 +134,22 @@ test("theme click reads the current root even before observer notification", () 
   env.document.documentElement.classList.toggle("light", true)
   h.tree().props.onClick()
   assert.equal(env.document.documentElement.classList.contains("dark"), true)
+  h.unmount()
+})
+
+test("desktop and mobile CFP menu links reopen the form on the CFP page", () => {
+  const env = environment(), events = []
+  env.globals.Event = Event
+  env.window.dispatchEvent = event => events.push(event.type)
+  const h = header(env, null, "en", {}, "/register", "/cfp")
+  let prevented = 0
+  const navigate = node => node.props.onNavigate({ preventDefault() { prevented++ } })
+  navigate(nodes(h.tree()).find(node => node.props.href === "/cfp"))
+  open(h)
+  navigate(nodes(panel(h)).find(node => node.props.href === "/cfp"))
+  h.flush()
+  assert.equal(panel(h), undefined)
+  assert.equal(prevented, 2)
+  assert.deepEqual(events, ["how:cfp:new-proposal", "how:cfp:new-proposal"])
   h.unmount()
 })

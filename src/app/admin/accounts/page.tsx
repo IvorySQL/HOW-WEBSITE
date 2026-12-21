@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
-import { Bell, Search, RefreshCw, ShieldPlus, ShieldMinus, ChevronLeft, ChevronRight, ShieldCheck } from "lucide-react"
+import { Bell, Search, RefreshCw, ChevronLeft, ChevronRight, ShieldCheck } from "lucide-react"
 import { toast } from "sonner"
 import { useLocale } from "@/lib/i18n/provider"
 import { Button } from "@/components/ui/button"
@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label"
 import { Badge } from "@/components/ui/badge"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { listAccounts, updateAccountRole } from "@/app/admin/actions/accounts"
-import type { AccountErrorCode, AccountFilters, AccountWorkspace, ManagedAccount } from "@/lib/admin/accounts"
+import type { AccountRole, AccountErrorCode, AccountFilters, AccountWorkspace, ManagedAccount } from "@/lib/admin/accounts"
 
 const errors: Record<AccountErrorCode, { zh: string; en: string }> = {
   invalid: { zh: "输入无效，请检查后重试。", en: "Check your input and try again." },
@@ -27,13 +27,14 @@ export default function AccountsPage() {
   const locale = useLocale()
   const zh = locale === "zh"
   const [query, setQuery] = useState("")
-  const [role, setRole] = useState<"all" | "user" | "admin">("all")
+  const [role, setRole] = useState<"all" | AccountRole>("all")
   const [filters, setFilters] = useState<AccountFilters>({ query: "", role: "all", page: 1 })
   const [revision, setRevision] = useState(0)
   const [workspace, setWorkspace] = useState<AccountWorkspace | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<AccountErrorCode | null>(null)
   const [target, setTarget] = useState<ManagedAccount | null>(null)
+  const [nextRole, setNextRole] = useState<AccountRole>("user")
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<AccountErrorCode | null>(null)
   const savingRef = useRef(false)
@@ -63,7 +64,7 @@ export default function AccountsPage() {
     setSaving(true)
     setSaveError(null)
     try {
-      const result = await updateAccountRole({ id: target.id, expectedRole: target.role, role: target.role === "admin" ? "user" : "admin" })
+      const result = await updateAccountRole({ id: target.id, expectedRole: target.role, role: nextRole })
       if (!result.ok) {
         setSaveError(result.code)
         if (result.code === "forbidden") { setWorkspace(null); setLoadError("forbidden") }
@@ -76,9 +77,8 @@ export default function AccountsPage() {
     finally { savingRef.current = false; setSaving(false) }
   }
 
-  const roleLabel = (value: string) => value === "admin" ? (zh ? "管理员" : "Administrator") : (zh ? "普通用户" : "User")
+  const roleLabel = (value: string) => value === "admin" ? (zh ? "管理员" : "Administrator") : value === "reviewer" ? (zh ? "评审员" : "Reviewer") : (zh ? "普通用户" : "User")
   const date = (value: string) => new Date(value).toLocaleDateString(zh ? "zh-CN" : "en-GB")
-  const grant = target?.role !== "admin"
 
   return <div className="mx-auto max-w-6xl space-y-6">
     <div className="flex flex-wrap items-center justify-between gap-3">
@@ -100,6 +100,7 @@ export default function AccountsPage() {
           <option value="all">{zh ? "全部角色" : "All roles"}</option>
           <option value="admin">{roleLabel("admin")}</option>
           <option value="user">{roleLabel("user")}</option>
+          <option value="reviewer">{roleLabel("reviewer")}</option>
         </select>
       </div>
       <Button type="submit" className="h-9" disabled={loading || saving}><Search className="size-4" />{zh ? "搜索" : "Search"}</Button>
@@ -123,9 +124,8 @@ export default function AccountsPage() {
             <time dateTime={account.createdAt} className="hidden text-sm text-muted-foreground md:block">{date(account.createdAt)}</time>
             <div className="col-span-2 md:col-span-1 md:justify-self-end">
               {account.id === workspace.currentUserId ? <span className="text-sm text-muted-foreground">{zh ? "当前账号" : "Current account"}</span> :
-                <Button variant="outline" size="sm" className="h-9" disabled={saving} onClick={() => { setSaveError(null); setTarget(account) }}>
-                  {account.role === "admin" ? <ShieldMinus className="size-4" /> : <ShieldPlus className="size-4" />}
-                  {account.role === "admin" ? (zh ? "撤销管理员" : "Revoke admin") : (zh ? "授予管理员" : "Grant admin")}
+                <Button variant="outline" size="sm" className="h-9" disabled={saving} onClick={() => { setSaveError(null); setTarget(account); setNextRole(account.role) }}>
+                  <ShieldCheck className="size-4" />{zh ? "更改角色" : "Change role"}
                 </Button>}
             </div>
           </li>)}
@@ -154,16 +154,20 @@ export default function AccountsPage() {
     <Dialog open={target !== null} onOpenChange={open => { if (!open && !savingRef.current) { setTarget(null); setSaveError(null) } }}>
       <DialogContent className="rounded-lg" showCloseButton={!saving}>
         <DialogHeader>
-          <DialogTitle>{grant ? (zh ? "授予管理员权限" : "Grant administrator access") : (zh ? "撤销管理员权限" : "Revoke administrator access")}</DialogTitle>
-          <DialogDescription>{grant ? (zh ? "该账号将能够管理网站内容和其他账号的权限。" : "This account will be able to manage site content and other accounts' access.") : (zh ? "该账号将恢复为普通用户，不能再访问管理后台。" : "This account will become a regular user and lose access to the admin area.")}</DialogDescription>
+          <DialogTitle>{zh ? "更改账号角色" : "Change account role"}</DialogTitle>
+          <DialogDescription>{zh ? "每个账号只能拥有一个角色。管理员可管理网站及账号；评审员只能访问提案评审。" : "Each account has one role. Administrators manage the site and accounts; reviewers can access proposal evaluation only."}</DialogDescription>
         </DialogHeader>
         {target && <div className="min-w-0 space-y-1"><p className="break-words font-medium">{target.fullName}</p><p className="break-all text-sm text-muted-foreground">{target.email}</p></div>}
+        <Label htmlFor="next-account-role">{zh ? "角色" : "Role"}</Label>
+        <select id="next-account-role" className="h-10 rounded-md border bg-background px-3" value={nextRole} disabled={saving} onChange={event => setNextRole(event.target.value as AccountRole)}>
+          {(["user", "reviewer", "admin"] as const).map(value => <option key={value} value={value}>{roleLabel(value)}</option>)}
+        </select>
         {saveError && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{errors[saveError][locale]}</p>}
         <DialogFooter>
           <Button variant="outline" disabled={saving} onClick={() => setTarget(null)}>{zh ? "取消" : "Cancel"}</Button>
-          <Button variant={grant ? "default" : "destructive"} className={grant ? undefined : "text-red-700 dark:text-red-300"} disabled={saving || saveError === "conflict" || saveError === "not_found" || saveError === "forbidden"} onClick={() => void confirmRole()}>
-            {saving ? <RefreshCw className="size-4 animate-spin" /> : grant ? <ShieldPlus className="size-4" /> : <ShieldMinus className="size-4" />}
-            {saving ? (zh ? "提交中..." : "Updating...") : grant ? (zh ? "确认授予" : "Confirm grant") : (zh ? "确认撤销" : "Confirm revoke")}
+          <Button disabled={saving || nextRole === target?.role || saveError === "conflict" || saveError === "not_found" || saveError === "forbidden"} onClick={() => void confirmRole()}>
+            {saving && <RefreshCw className="size-4 animate-spin" />}
+            {saving ? (zh ? "提交中..." : "Updating...") : (zh ? "保存角色" : "Save role")}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -90,3 +90,21 @@ test("server actions deny untrusted callers before reading or changing accounts"
   assert.equal(result.ok, true)
   assert.deepEqual(result.data, workspace)
 })
+
+test("reviewer role can be assigned, filtered and replaced by a single different role", async () => {
+  const { changeManagedAccountRole, loadManagedAccounts } = await load()
+  for (const [expectedRole, role] of [["user", "reviewer"], ["admin", "reviewer"], ["reviewer", "admin"], ["reviewer", "user"]]) {
+    const db = client((_url, body) => {
+      assert.equal(body.p_role, role)
+      assert.equal(body.p_expected_role, expectedRole)
+      return json({ id, role, changed: true })
+    })
+    assert.equal((await changeManagedAccountRole(db, { id, role, expectedRole })).role, role)
+  }
+  const db = client((_url, body) => {
+    assert.equal(body.p_role, "reviewer")
+    return json({ ...workspace, accounts: [{ ...account, role: "reviewer" }] })
+  })
+  assert.equal((await loadManagedAccounts(db, { role: "reviewer" })).accounts[0].role, "reviewer")
+  await assert.rejects(changeManagedAccountRole(db, { id, role: ["admin", "reviewer"], expectedRole: "user" }), { code: "invalid" })
+})

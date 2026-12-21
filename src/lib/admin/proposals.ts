@@ -1,3 +1,4 @@
+import { loadEvaluationScores, type EvaluationScore } from "./evaluations.ts"
 import type { CoSpeaker } from "../cfp/co-speakers.ts"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import type { ProposalDetails } from "../cfp/service.ts"
@@ -15,6 +16,7 @@ export type AdminProposal = {
   proposal_details?: ProposalDetails | null
   co_speakers?: CoSpeaker[]
   guest_email?: string | null
+  evaluation_score?: EvaluationScore
   account_email?: string | null
 }
 
@@ -46,12 +48,13 @@ export async function loadAdminProposals(client: Pick<SupabaseClient, "from" | "
         emails.set(account.user_id, account.email)
       }
     }
+    const scores = await loadEvaluationScores(client, page.map(row => row.id))
     boundary ??= page[0].created_at
     for (const row of page) {
       if (!row.id || !row.created_at || seen.has(row.id)) throw new Error("proposal_pagination_failed")
       seen.add(row.id)
       const { cfp_session_speakers: associations, ...proposal } = row
-      rows.push({ ...proposal, primary_speaker: associations?.find(link => link.position === 0)?.speaker ?? null, account_email: row.user_id ? emails.get(row.user_id) ?? null : null })
+      rows.push({ ...proposal, evaluation_score: scores.get(row.id), primary_speaker: associations?.find(link => link.position === 0)?.speaker ?? null, account_email: row.user_id ? emails.get(row.user_id) ?? null : null })
     }
     cursor = page[page.length - 1]
   }

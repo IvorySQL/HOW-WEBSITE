@@ -104,7 +104,7 @@ export type Profile = {
   avatar_url: string | null
   phone: string | null
   wechat: string | null
-  role: "user" | "admin"
+  role: "user" | "admin" | "reviewer"
   created_at: string
 }
 

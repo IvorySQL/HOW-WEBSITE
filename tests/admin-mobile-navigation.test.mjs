@@ -30,3 +30,10 @@ test("nested routes select their section without marking the dashboard active", 
     assert.equal([...html.matchAll(/aria-current="page"/g)].length, 2, "Exactly one active destination per responsive navigation")
   }
 })
+
+test("reviewer navigation exposes Evaluation only, in desktop and mobile layouts", () => {
+  const html = navigation("/admin/evaluation", "en", "reviewer")
+  assert.equal([...html.matchAll(/href="\/admin\/evaluation"/g)].length, 2)
+  for (const href of ["/admin", "/admin/accounts", "/admin/sessions", "/admin/settings"]) assert.ok(!html.includes(`href="${href}"`))
+  assert.match(html, /Evaluation/)
+})

@@ -52,8 +52,9 @@ export async function proxy(request: NextRequest) {
       .eq("id", user.id)
       .single()
 
-    if (profile?.role !== "admin") {
-      return NextResponse.redirect(new URL("/", request.url))
+    const evaluationAccess = profile?.role === "reviewer" && request.nextUrl.pathname === "/admin/evaluation"
+    if (profile?.role !== "admin" && !evaluationAccess) {
+      return NextResponse.redirect(new URL(profile?.role === "reviewer" ? "/admin/evaluation" : "/", request.url))
     }
   }
 

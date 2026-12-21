@@ -15,7 +15,7 @@ function compile(file, overrides = {}) {
   return compiled.exports
 }
 
-export function renderAdminNavigation(pathname, locale = "zh") {
+export function renderAdminNavigation(pathname, locale = "zh", role = "admin") {
   const file = "../../src/components/admin/navigation.tsx"
   assert.ok(existsSync(new URL(file, import.meta.url)), "Mobile admin navigation needs a collapsible page selector")
   const translations = compile("../../src/lib/i18n/translations.ts")
@@ -24,5 +24,5 @@ export function renderAdminNavigation(pathname, locale = "zh") {
     "next/link": { __esModule: true, default: props => React.createElement("a", props) },
     "@/components/ui/button": { Button: ({ children, onClick, className, ...props }) => React.createElement("button", { onClick, className, "aria-label": props["aria-label"], title: props.title }, children) },
   })
-  return renderToStaticMarkup(React.createElement(AdminNavigation, { pathname, locale, onLogout() {} }))
+  return renderToStaticMarkup(React.createElement(AdminNavigation, { pathname, locale, role, onLogout() {} }))
 }

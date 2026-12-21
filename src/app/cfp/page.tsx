@@ -89,6 +89,7 @@ export default function CFPPage() {
   const [guestConsent, setGuestConsent] = useState(false)
   const [receipt, setReceipt] = useState<Receipt | null>(null)
   const completed = useRef(false)
+  const focusSubmission = useRef(false)
   const receiptHeading = useRef<HTMLHeadingElement>(null)
   const draftOwner = useRef<string | null | undefined>(undefined)
   const identity = useRef<{ userId: string | null | undefined; version: number }>({ userId: undefined, version: 0 })
@@ -208,6 +209,23 @@ export default function CFPPage() {
     setGuestConsent(false)
     setTab("new")
   }
+
+  useEffect(() => {
+    // A same-page menu link must also leave the submission receipt screen.
+    function openFromMenu() {
+      if (pending.current) return
+      focusSubmission.current = true
+      startAnotherProposal()
+    }
+    window.addEventListener("how:cfp:new-proposal", openFromMenu)
+    if (focusSubmission.current) {
+      focusSubmission.current = false
+      const panel = document.getElementById(submissionPanelId)
+      panel?.focus({ preventScroll: true })
+      panel?.scrollIntoView({ block: "start" })
+    }
+    return () => window.removeEventListener("how:cfp:new-proposal", openFromMenu)
+  })
 
   function goToSubmission() {
     if (pending.current || completed.current) return

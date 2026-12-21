@@ -42,7 +42,7 @@ function mount() {
       },
     } }) },
   }
-  const context = { exports: {}, require: name => modules[name] ?? {} }
+  const context = { exports: {}, window: new EventTarget(), require: name => modules[name] ?? {} }
   vm.runInNewContext(js, context)
   context.exports.default()
   const cleanups = effects.map(effect => effect())
