@@ -5,6 +5,7 @@ import vm from "node:vm"
 import { test } from "node:test"
 import ts from "typescript"
 import { createClient } from "@supabase/supabase-js"
+import { disableManagedAccount } from "../src/lib/admin/disable-account.ts"
 
 const url = new URL("../src/lib/admin/accounts.ts", import.meta.url)
 const load = async () => {
@@ -12,8 +13,8 @@ const load = async () => {
   return import(url.href)
 }
 const id = "11111111-1111-4111-8111-111111111111"
-const account = { id, fullName: "Example", email: "person@example.test", role: "user", createdAt: "2026-10-15T00:00:00Z" }
-const workspace = { accounts: [account], total: 1, page: 1, pageSize: 20, adminCount: 1, currentUserId: id, history: [] }
+const account = { id, fullName: "Example", email: "person@example.test", role: "user", createdAt: "2026-10-15T00:00:00Z", disabledAt: null, authBanConfirmedAt: null }
+const workspace = { accounts: [account], total: 1, page: 1, pageSize: 20, adminCount: 1, currentUserId: id, history: [], disabledHistory: [] }
 const client = respond => createClient("https://isolated.example.test", "key", {
   auth: { persistSession: false, autoRefreshToken: false },
   global: { fetch: async (url, options) => respond(new URL(url), JSON.parse(options.body)) },
@@ -74,11 +75,13 @@ test("server actions deny untrusted callers before reading or changing accounts"
     "@/lib/auth/require-admin": { requireAdmin: async () => { if (!allowed) throw new Error("private auth error"); return id } },
     "@/lib/supabase/server": { createServerSupabase: async () => db },
     "@/lib/admin/accounts": adapter,
+    "@/lib/admin/disable-account": { disableManagedAccount },
+    "@/lib/supabase/auth-admin": { createAuthAdminClient: () => assert.fail("Unauthorized Auth admin access") },
   }
   const compiled = { exports: {} }
   vm.runInNewContext(js, { module: compiled, exports: compiled.exports, require: name => overrides[name] ?? require(name) })
-  const { listAccounts, updateAccountRole } = compiled.exports
-  for (const call of [() => listAccounts({}), () => updateAccountRole({ id, role: "admin", expectedRole: "user" })]) {
+  const { listAccounts, updateAccountRole, disableAccount } = compiled.exports
+  for (const call of [() => listAccounts({}), () => updateAccountRole({ id, role: "admin", expectedRole: "user" }), () => disableAccount({ id, expectedRole: "user", reason: "Suspicious account" })]) {
     const result = await call()
     assert.equal(result.ok, false)
     assert.equal(result.code, "forbidden")
@@ -89,6 +92,12 @@ test("server actions deny untrusted callers before reading or changing accounts"
   const result = await listAccounts({})
   assert.equal(result.ok, true)
   assert.deepEqual(result.data, workspace)
+  const before = requests
+  overrides["@/lib/supabase/auth-admin"].createAuthAdminClient = () => { throw new adapter.AccountManagementError("not_configured") }
+  const missingConfiguration = await disableAccount({ id, expectedRole: "user", reason: "Suspicious account" })
+  assert.equal(missingConfiguration.ok, false)
+  assert.equal(missingConfiguration.code, "not_configured")
+  assert.equal(requests, before, "Missing Auth configuration must not commit a partial disable")
 })
 
 test("reviewer role can be assigned, filtered and replaced by a single different role", async () => {

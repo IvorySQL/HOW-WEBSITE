@@ -66,7 +66,6 @@ function CFPAnnouncement({ settings, locale }: Pick<SiteViewProps, "settings" | 
           <div className="min-w-0">
             <h2 id="home-cfp-title" className="text-base font-bold sm:text-lg">{zh ? "演讲征稿已开启" : "Call for Proposals is open"}</h2>
             <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm leading-5 text-zinc-700 dark:text-zinc-200">
-              <p>{zh ? "无需注册或登录，即可投稿。" : "No account required to submit."}</p>
               {deadline && <p>{zh ? "截止：" : "Deadline: "}<time dateTime={deadline}>
                 {new Intl.DateTimeFormat(locale, { dateStyle: "long", timeZone: "Asia/Shanghai" }).format(new Date(deadline))} {zh ? "23:59（北京时间）" : "23:59 (UTC+8)"}
               </time></p>}
