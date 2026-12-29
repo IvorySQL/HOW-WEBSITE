@@ -71,6 +71,34 @@ Admin access comes from the trusted `profiles.role` column. Promote the intended
 account from a trusted database console, not through signup metadata. Ordinary
 accounts cannot change their own role.
 
+Account disabling is available under **Admin → Accounts** after applying
+`supabase/migrations/20261229230000_disable_accounts.sql` and deploying the app.
+Set `SUPABASE_SECRET_KEY` in the server runtime environment to this project's
+Supabase secret key (a legacy service-role key also works). Never give it a
+`NEXT_PUBLIC_` prefix or pass it as a Docker build argument. Docker Compose passes
+it at runtime; on Vercel, configure it for the deployment environment and redeploy.
+The migration depends on the preceding profile and API privilege fixes.
+
+Disabling requires a reason and preserves the account and its records, including
+an audit entry naming the administrator. Self-disable is rejected; disabled
+administrators do not count toward last-admin protection. The database immediately
+blocks further authenticated data access, including requests using existing tokens;
+the server then applies a 100-year Supabase Auth ban to block sign-in. If Auth or
+confirmation fails, the account remains blocked and the UI shows **Retry disable**.
+Only a confirmed Auth ban is shown as fully disabled. Existing in-flight requests
+and previously downloaded data cannot be recalled. Public pages and public asset
+URLs remain accessible anonymously. This feature does not prevent someone from
+registering a different account, and it has no re-enable control.
+
+Future RLS-enabled tables with authenticated access must also include the
+restrictive active-account policy installed by this migration. New privileged
+user-facing functions must check `private.account_is_active()` or use an existing
+guard such as `private.is_admin()` or `private.group_actor()`.
+Database regression checks are in `scripts/verify-account-disabling.sql`; run only
+against an isolated, fully migrated test database with no existing administrators:
+`psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -c 'SET how.isolated_test=true' -f scripts/verify-account-disabling.sql`.
+The fixtures and checks run inside a transaction that rolls back.
+
 Migration filenames match production history, including the two July security
 migrations restored from production statements. Do not replay those migrations or
 the already-applied registration SQL to repair a filename mismatch. Fresh projects

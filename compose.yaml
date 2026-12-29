@@ -12,4 +12,6 @@ services:
         SITE_URL: ${SITE_URL:-}
     ports:
       - "${BIND_ADDRESS:-127.0.0.1}:${HOST_PORT:-3027}:3000"
+    environment:
+      SUPABASE_SECRET_KEY: ${SUPABASE_SECRET_KEY:-}
     restart: unless-stopped

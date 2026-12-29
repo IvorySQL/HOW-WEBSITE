@@ -14,6 +14,13 @@ standalone。容器以非 root 用户运行，监听 3000 端口，包含服务�
 - `NEXT_PUBLIC_SUPABASE_ANON_KEY`：同一项目的公开 anon key，绝不是 service-role key。
 - `SITE_URL`：2027 站的完整 HTTPS 源地址，如 `https://how2027.example.org`，不能带路径。
 
+账号停用功能还需要服务器运行时变量 `SUPABASE_SECRET_KEY`，使用同一项目的
+Supabase secret key（也支持旧版 service-role key）。可在 `.env.local` 中配置，
+Compose 仅在运行时传入；不要添加 `NEXT_PUBLIC_` 前缀，也不要作为构建参数。
+上线前先应用 `supabase/migrations/20261229230000_disable_accounts.sql` 及其前置迁移。
+管理员可在账号管理中填写原因并停用账号；若显示“重试停用”，数据访问已被阻止，
+但登录禁止尚未确认，需要重试完成。完整行为和测试命令见 README。
+
 需要安装 Docker Compose。可将以上配置写入 `.env.local`（参考 `.env.example`），
 或在 shell 中用 `export` 导出。shell 环境变量优先于配置文件。
 默认使用正式数据模式：
